@@ -18,6 +18,9 @@ export default async function handler(req, res) {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
+  if (!res.writableEnded) {
+    res.write(": connected\n\n");
+  }
 
   const sendEvent = (payload) => {
     if (!res.writableEnded) {

@@ -1,7 +1,7 @@
 export const DEFAULT_MODELS: readonly ["gemini-helium", "gemini-3.5-flash-lite"];
 export const MAX_HISTORY_MESSAGES: 10;
 export const MAX_QUESTION_LENGTH: 4000;
-export const REQUEST_TIMEOUT_MS: 60000;
+export const REQUEST_TIMEOUT_MS: 25000;
 
 export const STUDY_MODE_IDS: readonly [
   "chat",
@@ -40,6 +40,7 @@ export type StudyBuddyErrorKind =
   | "server"
   | "model"
   | "empty"
+  | "empty_response"
   | "duplicate"
   | "unknown";
 
