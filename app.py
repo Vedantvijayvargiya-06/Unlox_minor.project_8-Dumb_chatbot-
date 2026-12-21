@@ -141,26 +141,20 @@ def get_theme_css(theme: str) -> str:
         scroll_thumb = "#263349"
         color_scheme = "dark"
 
-    return f"""
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <style>
-      :root {{
-        color-scheme: {color_scheme};
-      }}
-
-      html, body, .stApp, [data-testid="stAppViewContainer"] {{
-        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif !important;
-        background-color: {canvas} !important;
-        background-image:
-          radial-gradient(ellipse 70% 42% at 15% -6%, {"rgba(79,70,229,0.08)" if theme == "light" else "rgba(99,102,241,0.14)"}, transparent 65%),
-          radial-gradient(ellipse 58% 36% at 88% -2%, {"rgba(14,165,233,0.07)" if theme == "light" else "rgba(56,189,248,0.09)"}, transparent 62%) !important;
-        color: {text} !important;
-      }}
+    raw_html = f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+:root {{
+  color-scheme: {color_scheme};
+}}
+html, body, .stApp, [data-testid="stAppViewContainer"] {{
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif !important;
+  background-color: {canvas} !important;
+  background-image:
+    radial-gradient(ellipse 70% 42% at 15% -6%, {"rgba(79,70,229,0.08)" if theme == "light" else "rgba(99,102,241,0.14)"}, transparent 65%),
+    radial-gradient(ellipse 58% 36% at 88% -2%, {"rgba(14,165,233,0.07)" if theme == "light" else "rgba(56,189,248,0.09)"}, transparent 62%) !important;
+  color: {text} !important;
+}}
 
       /* Top header & bottom bar */
       [data-testid="stHeader"] {{
@@ -468,8 +462,9 @@ def get_theme_css(theme: str) -> str:
           font-size: 1.5rem;
         }}
       }}
-    </style>
-    """
+</style>
+"""
+    return "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
 
 
 def queue_sample(question: str, mode: str | None = None) -> None:
@@ -496,7 +491,7 @@ def clear_chat() -> None:
 
 def main() -> None:
     init_state()
-    st.markdown(get_theme_css(st.session_state.theme), unsafe_allow_html=True)
+    st.html(get_theme_css(st.session_state.theme))
 
     # Sidebar controls
     with st.sidebar:
@@ -581,9 +576,8 @@ def main() -> None:
 
     # Main content header context
     mode_meta = STUDY_MODES[st.session_state.mode]
-    st.markdown(
-        f'<div class="ssb-meta"><strong>{mode_meta["label"]}</strong> · {st.session_state.subject}</div>',
-        unsafe_allow_html=True,
+    st.html(
+        f'<div class="ssb-meta"><strong>{mode_meta["label"]}</strong> &middot; {st.session_state.subject}</div>'
     )
 
     # Check API key availability safely (never display the key itself)
@@ -594,16 +588,13 @@ def main() -> None:
 
     # Empty state welcome hero
     if not st.session_state.messages:
-        st.markdown(
-            f"""
-            <div class="ssb-hero">
-              <div class="ssb-hero-kicker">Personal Study Companion</div>
-              <h1>What would you like to master today?</h1>
-              <p>{WELCOME_SUBTITLE}</p>
-              <div class="ssb-hero-meta">7 study modes &middot; 10 academic subjects &middot; Live streaming</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.html(
+            f'<div class="ssb-hero">'
+            f'<div class="ssb-hero-kicker">Personal Study Companion</div>'
+            f'<h1>What would you like to master today?</h1>'
+            f'<p>{WELCOME_SUBTITLE}</p>'
+            f'<div class="ssb-hero-meta">7 study modes &middot; 10 academic subjects &middot; Live streaming</div>'
+            f'</div>'
         )
         col1, col2 = st.columns(2)
         preview_samples = (
@@ -731,9 +722,8 @@ def main() -> None:
                 finally:
                     st.session_state.is_generating = False
 
-    st.markdown(
-        '<div class="ssb-footer">Smart Study Buddy · Python, LangChain &amp; Google Gemini</div>',
-        unsafe_allow_html=True,
+    st.html(
+        '<div class="ssb-footer">Smart Study Buddy &middot; Python, LangChain &amp; Google Gemini</div>'
     )
 
 
