@@ -19,11 +19,13 @@ Smart Study Buddy is an AI-powered academic study assistant built with **Python*
   - **Interview Preparation** — Technical questions with answer outlines and pitfalls
 - **10 Subject Focus Presets**: Python, Java, C, C++, DBMS, DSA, OS, CN, AI/ML, and Mathematics
 - **Dynamic Starter Questions** tailored to the selected subject
-- **Modern Dual-Theme UI** (Dark & Light mode) with responsive desktop/mobile layout
-- **Markdown & Syntax-Highlighted Code Blocks** with copy-friendly answers
+- **Live Word-by-Word Streaming** in both runtimes (`st.write_stream` on Render/Streamlit; SSE streaming + Stop button in the web preview)
+- **One-Click Follow-Up Actions** (**Simplify**, **Give example**, **Quiz me**, **Short notes**) under the latest AI response
+- **Modern Dual-Theme UI** (Dark & Light mode) using **Fraunces**, **Plus Jakarta Sans**, and **IBM Plex Mono**, ambient canvas styling, and audited WCAG contrast across Streamlit widgets and React components
+- **Markdown & Syntax-Highlighted Code Blocks** with copy-friendly answers and code blocks
 - **Session-Based Conversation Memory** (caps context at the last 10 successful turns and excludes failed responses)
-- **Clear Chat Confirmation** to prevent accidental loss of study notes
-- **Hardened Gemini Integration** with API key validation, model fallback, 60-second request timeouts, secret redaction in logs, and friendly error handling
+- **Clear Chat Confirmation** and **Retry Question** button on failed turns
+- **Hardened Gemini Integration** with API key validation, model fallback (`gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3-flash-preview` → `gemini-helium`), safe chunk extraction (`_chunk_to_text`), 60-second request timeouts, secret redaction in logs, and friendly error handling
 
 ---
 
@@ -162,7 +164,7 @@ Open `http://localhost:3000`.
 | --- | --- | --- | --- |
 | `GOOGLE_API_KEY` | Yes (Python/Render) | — | Your Google Gemini API key from Google AI Studio |
 | `GEMINI_API_KEY` | Optional (Node.js) | Falls back to `GOOGLE_API_KEY` | API key for the Express `@google/genai` runtime |
-| `GEMINI_MODEL` | No | Automatic fallback | Override the default Gemini model name |
+| `GEMINI_MODEL` | No | `gemini-3.8-flash` → fallbacks | Override the default Gemini model name |
 | `STUDY_BUDDY_DEBUG` | No | `0` | Set to `1` to log redacted provider errors for debugging |
 | `PYTHON_VERSION` | Render Blueprint | `3.11.9` | Python runtime version on Render |
 
@@ -170,7 +172,7 @@ Open `http://localhost:3000`.
 
 ## Deploying to Render (Step-by-Step)
 
-> **Status note:** This repository includes complete Render deployment configuration (`render.yaml`, `.streamlit/config.toml`, `requirements.txt`). Actual deployment has not yet been executed until you connect the repository in your Render dashboard.
+> **Live Status:** Verified online at **[dumb-chatbot.onrender.com](https://dumb-chatbot.onrender.com/)** (`/` and `/_stcore/health` returning `HTTP 200` / `ok`, `/_stcore/host-config` returning valid Streamlit config).
 
 ### Option A — Deploy via Blueprint (`render.yaml`)
 
@@ -260,10 +262,26 @@ npm run build
 
 ---
 
+## Final Deployment Checklist
+
+- [x] Render Python service live at `https://dumb-chatbot.onrender.com/` (`HTTP/2 200`)
+- [x] Health check endpoint `/_stcore/health` returns `ok`
+- [x] Streamlit host config `/_stcore/host-config` responds with valid JSON
+- [x] `_streamlit_xsrf` cookie configured (`SameSite=Lax`) with `enableCORS = true` and `enableXsrfProtection = true`
+- [x] `render.yaml` configured (`PYTHON_VERSION: "3.11.9"`, empty optional `GEMINI_MODEL`, `sync: false` for `GOOGLE_API_KEY`)
+- [x] Custom CSS/HTML switched to `st.html(...)` with zero blank lines (no leaked CSS text)
+- [x] Safe Gemini chunk parsing (`_chunk_to_text`), secret redaction, model fallback, and Retry flow added
+- [x] Node.js/React live preview builds (`npm run build`), passes `tsc --noEmit`, and streams over SSE
+- [x] Python syntax (`py_compile`) passes for `app.py`, `chatbot/`, and `tests/`
+- [ ] Run `python -m pytest -v` locally after installing `requirements.txt` (not available in this Node.js build container)
+- [ ] Manually test one live question, follow-up button, theme switch, and Clear Chat in your browser on `https://dumb-chatbot.onrender.com/`
+- [ ] Confirm `GOOGLE_API_KEY` (and optional `GEMINI_MODEL=gemini-3.8-flash`) are saved in **Render → Environment**
+
+---
+
 ## Future Enhancements
 
 - PDF / lecture notes upload (RAG with embeddings)
-- Token-by-token streaming responses
 - Saved multi-conversation history across devices
 - Voice input and multi-language explanations
 - Downloadable study notes & quiz exports (Markdown / PDF)
