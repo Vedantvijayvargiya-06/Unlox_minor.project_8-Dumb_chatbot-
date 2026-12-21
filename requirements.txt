@@ -1,0 +1,6 @@
+# Compatible with Python 3.10 - 3.12
+streamlit>=1.40,<2
+langchain-core>=1.0,<2
+langchain-google-genai>=4.0,<5
+python-dotenv>=1.0,<2
+pytest>=8.0,<9

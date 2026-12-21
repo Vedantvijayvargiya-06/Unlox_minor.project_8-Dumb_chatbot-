@@ -1,0 +1,8 @@
+{
+  "name": "Smart Study Buddy",
+  "description": "Your AI-powered personal study assistant for academic questions across Python, AI/ML, Data Structures, DBMS, Operating Systems, Computer Networks, Maths, and more.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

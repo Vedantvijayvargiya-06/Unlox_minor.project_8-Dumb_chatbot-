@@ -1,0 +1,41 @@
+"""Smart Study Buddy chatbot package."""
+
+from chatbot.assistant import (
+    DEFAULT_MODELS,
+    MAX_HISTORY_MESSAGES,
+    MAX_QUESTION_LENGTH,
+    STUDY_MODES,
+    SUBJECT_OPTIONS,
+    SUBJECT_STARTERS,
+    SYSTEM_PROMPT,
+    StudyBuddyError,
+    ask_question,
+    build_chain,
+    build_system_prompt,
+    classify_error,
+    get_api_key,
+    get_model_names,
+    get_prompt,
+    normalize_mode,
+    normalize_subject,
+)
+
+__all__ = [
+    "DEFAULT_MODELS",
+    "MAX_HISTORY_MESSAGES",
+    "MAX_QUESTION_LENGTH",
+    "STUDY_MODES",
+    "SUBJECT_OPTIONS",
+    "SUBJECT_STARTERS",
+    "SYSTEM_PROMPT",
+    "StudyBuddyError",
+    "ask_question",
+    "build_chain",
+    "build_system_prompt",
+    "classify_error",
+    "get_api_key",
+    "get_model_names",
+    "get_prompt",
+    "normalize_mode",
+    "normalize_subject",
+]
