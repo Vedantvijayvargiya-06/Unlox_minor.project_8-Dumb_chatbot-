@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 
-export const DEFAULT_MODELS = ["gemini-helium"];
+export const DEFAULT_MODELS = ["gemini-helium", "gemini-3.5-flash-lite"];
 export const MAX_HISTORY_MESSAGES = 10;
 export const MAX_QUESTION_LENGTH = 4000;
 export const REQUEST_TIMEOUT_MS = 60_000;
@@ -187,6 +187,32 @@ function withTimeout(promise, timeoutMs) {
         reject(err);
       }
     );
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function logModelFailure(scope, model, attempt, err, classified, apiKey) {
+  let rawMsg = "";
+  if (err instanceof Error) {
+    rawMsg = err.message;
+  } else if (err && typeof err === "object") {
+    const code = err.code ?? err.status ?? "";
+    const msg = err.message ?? JSON.stringify(err);
+    rawMsg = code ? `${code}: ${msg}` : String(msg);
+  } else {
+    rawMsg = String(err);
+  }
+  const redacted = apiKey ? rawMsg.replaceAll(apiKey, "***") : rawMsg;
+  console.warn("[study-buddy] model failure", {
+    scope,
+    model,
+    attempt,
+    kind: classified.kind,
+    status: classified.statusCode,
+    detail: redacted.slice(0, 400),
   });
 }
 
@@ -456,72 +482,76 @@ export async function askQuestion(options) {
     let lastError = null;
 
     for (const model of getModelNames()) {
-      try {
-        const genConfig = getGenerationConfig(model);
-        const interaction = await withTimeout(
-          ai.interactions.create({
-            model,
-            input,
-            system_instruction: systemInstruction,
-            ...(genConfig ? { generation_config: genConfig } : {}),
-            store: false,
-          }),
-          REQUEST_TIMEOUT_MS
-        );
-
-        let text = extractInteractionText(interaction).trim();
-        if (!text) {
-          const stepErr = extractErrorFromSteps(interaction.steps);
-          if (stepErr) throw stepErr;
-        }
-        if (!text && genConfig) {
-          const retryInteraction = await withTimeout(
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          const genConfig = getGenerationConfig(model);
+          const interaction = await withTimeout(
             ai.interactions.create({
               model,
               input,
               system_instruction: systemInstruction,
+              ...(genConfig ? { generation_config: genConfig } : {}),
               store: false,
             }),
             REQUEST_TIMEOUT_MS
           );
-          text = extractInteractionText(retryInteraction).trim();
-          const retryErr = !text
-            ? extractErrorFromSteps(retryInteraction.steps)
-            : null;
-          if (retryErr) throw retryErr;
-        }
-        if (!text) {
-          console.warn("[study-buddy] empty ask response", {
-            model,
-            status: interaction?.status ?? "unknown",
-            stepTypes: Array.isArray(interaction?.steps)
-              ? interaction.steps.map((s) => s?.type).slice(0, 10)
-              : [],
-          });
-          throw new StudyBuddyError(
-            "The model returned an empty answer. Please rephrase your question and try again.",
-            "unknown",
-            502
-          );
-        }
 
-        if (sessionId && Array.isArray(interaction.steps)) {
-          recordSessionTurn(sessionId, question, interaction.steps);
-        }
+          let text = extractInteractionText(interaction).trim();
+          if (!text) {
+            const stepErr = extractErrorFromSteps(interaction.steps);
+            if (stepErr) throw stepErr;
+          }
+          if (!text && genConfig) {
+            const retryInteraction = await withTimeout(
+              ai.interactions.create({
+                model,
+                input,
+                system_instruction: systemInstruction,
+                store: false,
+              }),
+              REQUEST_TIMEOUT_MS
+            );
+            text = extractInteractionText(retryInteraction).trim();
+            const retryErr = !text
+              ? extractErrorFromSteps(retryInteraction.steps)
+              : null;
+            if (retryErr) throw retryErr;
+          }
+          if (!text) {
+            console.warn("[study-buddy] empty ask response", {
+              model,
+              status: interaction?.status ?? "unknown",
+              stepTypes: Array.isArray(interaction?.steps)
+                ? interaction.steps.map((s) => s?.type).slice(0, 10)
+                : [],
+            });
+            throw new StudyBuddyError(
+              "The model returned an empty answer. Please rephrase your question and try again.",
+              "unknown",
+              502
+            );
+          }
 
-        answer = text;
-        break;
-      } catch (err) {
-        lastError = classifyError(err);
-        if (process.env.STUDY_BUDDY_DEBUG === "1") {
-          const rawMsg = err instanceof Error ? err.message : String(err);
-          const redacted = apiKey ? rawMsg.replaceAll(apiKey, "***") : rawMsg;
-          console.error(`[debug] model=${model}: ${redacted.slice(0, 600)}`);
-        }
-        if (lastError.kind !== "model" && lastError.kind !== "server") {
-          throw lastError;
+          if (sessionId && Array.isArray(interaction.steps)) {
+            recordSessionTurn(sessionId, question, interaction.steps);
+          }
+
+          answer = text;
+          break;
+        } catch (err) {
+          lastError = classifyError(err);
+          logModelFailure("ask", model, attempt, err, lastError, apiKey);
+          if (lastError.kind === "server" && attempt === 1) {
+            await sleep(700);
+            continue;
+          }
+          if (lastError.kind !== "model" && lastError.kind !== "server") {
+            throw lastError;
+          }
+          break;
         }
       }
+      if (answer) break;
     }
 
     if (!answer) {
@@ -556,132 +586,133 @@ export async function streamQuestion(options, onChunk) {
     let lastError = null;
 
     for (const model of getModelNames()) {
-      let emittedAny = false;
-      try {
-        const genConfig = getGenerationConfig(model);
-        const stream = await ai.interactions.create({
-          model,
-          input,
-          system_instruction: systemInstruction,
-          ...(genConfig ? { generation_config: genConfig } : {}),
-          stream: true,
-          store: false,
-        });
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        let emittedAny = false;
+        try {
+          const genConfig = getGenerationConfig(model);
+          const stream = await ai.interactions.create({
+            model,
+            input,
+            system_instruction: systemInstruction,
+            ...(genConfig ? { generation_config: genConfig } : {}),
+            stream: true,
+            store: false,
+          });
 
-        const eventTypes = [];
-        let lastStatus = "unknown";
-        let fallbackStepText = "";
+          const eventTypes = [];
+          let lastStatus = "unknown";
+          let fallbackStepText = "";
 
-        for await (const event of stream) {
-          if (event?.event_type && eventTypes.length < 20) {
-            eventTypes.push(event.event_type);
-          }
-
-          if (event?.event_type === "error") {
-            throw event.error ?? new Error("Upstream Gemini stream error");
-          }
-
-          if (
-            event?.event_type === "step.delta" &&
-            event.delta?.type === "text" &&
-            event.delta.text
-          ) {
-            emittedAny = true;
-            fullText += event.delta.text;
-            onChunk(event.delta.text);
-            continue;
-          }
-
-          if (event?.event_type === "step.start" && event.step) {
-            if (event.step.error) throw event.step.error;
-            if (!emittedAny && event.step.type === "model_output") {
-              fallbackStepText += extractTextFromSteps([event.step]);
+          for await (const event of stream) {
+            if (event?.event_type && eventTypes.length < 20) {
+              eventTypes.push(event.event_type);
             }
-            continue;
-          }
 
-          if (
-            event?.event_type === "interaction.completed" &&
-            event.interaction
-          ) {
-            lastStatus = event.interaction.status ?? lastStatus;
-            const stepErr = extractErrorFromSteps(event.interaction.steps);
-            if (stepErr && !emittedAny) throw stepErr;
-            if (!emittedAny) {
-              const completedText = extractInteractionText(event.interaction);
-              if (completedText.trim()) {
-                fallbackStepText = completedText;
+            if (event?.event_type === "error") {
+              throw event.error ?? new Error("Upstream Gemini stream error");
+            }
+
+            if (
+              event?.event_type === "step.delta" &&
+              event.delta?.type === "text" &&
+              event.delta.text
+            ) {
+              emittedAny = true;
+              fullText += event.delta.text;
+              onChunk(event.delta.text);
+              continue;
+            }
+
+            if (event?.event_type === "step.start" && event.step) {
+              if (event.step.error) throw event.step.error;
+              if (!emittedAny && event.step.type === "model_output") {
+                fallbackStepText += extractTextFromSteps([event.step]);
+              }
+              continue;
+            }
+
+            if (
+              event?.event_type === "interaction.completed" &&
+              event.interaction
+            ) {
+              lastStatus = event.interaction.status ?? lastStatus;
+              const stepErr = extractErrorFromSteps(event.interaction.steps);
+              if (stepErr && !emittedAny) throw stepErr;
+              if (!emittedAny) {
+                const completedText = extractInteractionText(event.interaction);
+                if (completedText.trim()) {
+                  fallbackStepText = completedText;
+                }
               }
             }
           }
-        }
 
-        let trimmed = fullText.trim();
-        if (!trimmed && fallbackStepText.trim()) {
-          trimmed = fallbackStepText.trim();
-          emittedAny = true;
-          onChunk(trimmed);
-        }
-
-        if (!trimmed) {
-          // Recover from streams that omit delta text chunks or clash with thinking_level.
-          const fallback = await withTimeout(
-            ai.interactions.create({
-              model,
-              input,
-              system_instruction: systemInstruction,
-              store: false,
-            }),
-            25_000
-          );
-          const fallbackText = extractInteractionText(fallback).trim();
-          const fallbackErr = !fallbackText
-            ? extractErrorFromSteps(fallback?.steps)
-            : null;
-          if (fallbackErr) throw fallbackErr;
-          if (fallbackText) {
-            trimmed = fallbackText;
+          let trimmed = fullText.trim();
+          if (!trimmed && fallbackStepText.trim()) {
+            trimmed = fallbackStepText.trim();
             emittedAny = true;
             onChunk(trimmed);
-          } else {
-            lastStatus = fallback?.status ?? lastStatus;
           }
-        }
 
-        if (!trimmed) {
-          console.warn("[study-buddy] empty stream response", {
-            model,
-            lastStatus,
-            eventTypes,
-          });
-          throw new StudyBuddyError(
-            "The model returned an empty answer. Please rephrase your question and try again.",
-            "unknown",
-            502
-          );
-        }
+          if (!trimmed) {
+            // Recover from streams that omit delta text chunks or clash with thinking_level.
+            const fallback = await withTimeout(
+              ai.interactions.create({
+                model,
+                input,
+                system_instruction: systemInstruction,
+                store: false,
+              }),
+              25_000
+            );
+            const fallbackText = extractInteractionText(fallback).trim();
+            const fallbackErr = !fallbackText
+              ? extractErrorFromSteps(fallback?.steps)
+              : null;
+            if (fallbackErr) throw fallbackErr;
+            if (fallbackText) {
+              trimmed = fallbackText;
+              emittedAny = true;
+              onChunk(trimmed);
+            } else {
+              lastStatus = fallback?.status ?? lastStatus;
+            }
+          }
 
-        if (sessionId) {
-          recordSessionTurn(sessionId, question, [
-            { type: "model_output", content: [{ type: "text", text: trimmed }] },
-          ]);
-        }
+          if (!trimmed) {
+            console.warn("[study-buddy] empty stream response", {
+              model,
+              lastStatus,
+              eventTypes,
+            });
+            throw new StudyBuddyError(
+              "The model returned an empty answer. Please rephrase your question and try again.",
+              "unknown",
+              502
+            );
+          }
 
-        return { answer: trimmed, mode, subject };
-      } catch (err) {
-        lastError = classifyError(err);
-        if (process.env.STUDY_BUDDY_DEBUG === "1") {
-          const rawMsg = err instanceof Error ? err.message : String(err);
-          const redacted = apiKey ? rawMsg.replaceAll(apiKey, "***") : rawMsg;
-          console.error(
-            `[debug] stream model=${model}: ${redacted.slice(0, 600)}`
-          );
-        }
-        if (
-          emittedAny ||
-          (lastError.kind !== "model" && lastError.kind !== "server")
-        ) {
-          throw lastError;
+          if (sessionId) {
+            recordSessionTurn(sessionId, question, [
+              { type: "model_output", content: [{ type: "text", text: trimmed }] },
+            ]);
+          }
+
+          return { answer: trimmed, mode, subject };
+        } catch (err) {
+          lastError = classifyError(err);
+          logModelFailure("stream", model, attempt, err, lastError, apiKey);
+          if (!emittedAny && lastError.kind === "server" && attempt === 1) {
+            await sleep(700);
+            continue;
+          }
+          if (
+            emittedAny ||
+            (lastError.kind !== "model" && lastError.kind !== "server")
+          ) {
+            throw lastError;
+          }
+          break;
         }
       }
     }
