@@ -277,10 +277,29 @@ def get_api_key() -> str:
 
 def get_model_names() -> list[str]:
     """Return candidate Gemini models in priority order (GEMINI_MODEL overrides default)."""
-    custom = (os.getenv("GEMINI_MODEL") or "").strip()
+    custom = (os.getenv("GEMINI_MODEL") or "").strip().strip('"').strip("'")
     if custom:
         return [custom] + [m for m in DEFAULT_MODELS if m != custom]
     return list(DEFAULT_MODELS)
+
+
+def _chunk_to_text(chunk) -> str:
+    """Safely extract plain text from a LangChain string, message chunk, dict, or content list."""
+    if chunk is None:
+        return ""
+    if isinstance(chunk, str):
+        return chunk
+    if hasattr(chunk, "content"):
+        return _chunk_to_text(chunk.content)
+    if isinstance(chunk, dict):
+        if isinstance(chunk.get("text"), str):
+            return chunk["text"]
+        if "content" in chunk:
+            return _chunk_to_text(chunk["content"])
+        return ""
+    if isinstance(chunk, (list, tuple)):
+        return "".join(_chunk_to_text(part) for part in chunk)
+    return str(chunk)
 
 
 # --------------------------------------------------------------------------- #
@@ -517,7 +536,7 @@ def ask_question(
     except Exception as exc:  # noqa: BLE001 - never expose raw stack traces to users
         raise classify_error(exc) from None
 
-    answer_text = (answer or "").strip()
+    answer_text = _chunk_to_text(answer).strip()
     if not answer_text:
         raise StudyBuddyError(
             "The model returned an empty answer. Please rephrase your question and try again.",
@@ -554,8 +573,9 @@ def stream_question(
     if chain is not None:
         try:
             for chunk in chain.stream(payload):
-                if chunk:
-                    yield str(chunk)
+                text = _chunk_to_text(chunk)
+                if text:
+                    yield text
             return
         except Exception as exc:  # noqa: BLE001 - safe error classification
             raise classify_error(exc) from None
@@ -572,9 +592,10 @@ def stream_question(
                 subject=subject_name,
             )
             for chunk in active_chain.stream(payload):
-                if chunk:
+                text = _chunk_to_text(chunk)
+                if text:
                     emitted = True
-                    yield str(chunk)
+                    yield text
             if not emitted:
                 raise StudyBuddyError(
                     "The model returned an empty answer. Please rephrase your question and try again.",

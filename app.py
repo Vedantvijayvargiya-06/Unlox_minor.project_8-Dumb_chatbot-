@@ -165,11 +165,18 @@ html, body, .stApp, [data-testid="stAppViewContainer"] {{
       [data-testid="stHeader"] svg {{
         color: {text} !important;
       }}
-      [data-testid="stBottom"],
-      [data-testid="stBottom"] > div,
-      [data-testid="stBottomBlockContainer"] {{
+      [data-testid="stBottom"] {{
         background-color: {panel} !important;
         border-top: 1px solid {border};
+      }}
+      [data-testid="stBottom"] > div,
+      [data-testid="stBottomBlockContainer"] {{
+        background-color: transparent !important;
+      }}
+      /* Alerts (warnings & errors) contrast */
+      [data-testid="stAlert"] p,
+      [data-testid="stAlert"] span {{
+        color: {text} !important;
       }}
 
       /* Sidebar surfaces & text */
@@ -469,8 +476,9 @@ html, body, .stApp, [data-testid="stAppViewContainer"] {{
 
 def queue_sample(question: str, mode: str | None = None) -> None:
     st.session_state.pending_question = question
-    if mode:
-        st.session_state.pending_mode = mode
+    if mode and mode in STUDY_MODES:
+        st.session_state.mode = mode
+        st.session_state.mode_select = mode
 
 
 def request_clear_chat() -> None:
@@ -491,6 +499,11 @@ def clear_chat() -> None:
 
 def main() -> None:
     init_state()
+    if "mode_select" not in st.session_state:
+        st.session_state.mode_select = st.session_state.mode
+    if "subject_select" not in st.session_state:
+        st.session_state.subject_select = st.session_state.subject
+
     st.html(get_theme_css(st.session_state.theme))
 
     # Sidebar controls
@@ -512,10 +525,12 @@ def main() -> None:
         st.divider()
 
         mode_keys = list(STUDY_MODES.keys())
+        if st.session_state.mode_select not in mode_keys:
+            st.session_state.mode_select = "chat"
         selected_mode = st.selectbox(
             "Study mode",
             options=mode_keys,
-            index=mode_keys.index(st.session_state.mode),
+            key="mode_select",
             format_func=lambda key: STUDY_MODES[key]["label"],
             help="Changes how Smart Study Buddy structures its answer.",
         )
@@ -523,10 +538,12 @@ def main() -> None:
         st.caption(STUDY_MODES[selected_mode]["description"])
 
         subject_choices = ["All subjects", *SUBJECT_OPTIONS]
+        if st.session_state.subject_select not in subject_choices:
+            st.session_state.subject_select = "All subjects"
         selected_subject = st.selectbox(
             "Subject focus",
             options=subject_choices,
-            index=subject_choices.index(st.session_state.subject),
+            key="subject_select",
         )
         st.session_state.subject = selected_subject
         active_subject = (
@@ -607,7 +624,7 @@ def main() -> None:
             with target:
                 st.button(
                     q,
-                    key=f"hero_sample_{i}",
+                    key=f"hero_sample_{active_subject or 'all'}_{i}",
                     on_click=queue_sample,
                     args=(q,),
                     use_container_width=True,
@@ -620,6 +637,13 @@ def main() -> None:
         with st.chat_message(msg["role"], avatar=avatar):
             if msg.get("error"):
                 st.error(msg["content"])
+                if msg.get("retry_question"):
+                    st.button(
+                        "Retry question",
+                        key=f"retry_{idx}",
+                        on_click=queue_sample,
+                        args=(msg["retry_question"], msg.get("mode")),
+                    )
             else:
                 st.markdown(msg["content"])
                 if msg["role"] == "assistant":
@@ -695,6 +719,7 @@ def main() -> None:
                             "subject": active_subject,
                         }
                     )
+                    st.session_state.is_generating = False
                     st.rerun()
                 except StudyBuddyError as err:
                     st.error(err.message)
@@ -705,6 +730,7 @@ def main() -> None:
                             "mode": st.session_state.mode,
                             "subject": active_subject,
                             "error": True,
+                            "retry_question": question,
                         }
                     )
                 except Exception:
@@ -717,6 +743,7 @@ def main() -> None:
                             "mode": st.session_state.mode,
                             "subject": active_subject,
                             "error": True,
+                            "retry_question": question,
                         }
                     )
                 finally:

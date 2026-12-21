@@ -3,6 +3,7 @@
 Smart Study Buddy is an AI-powered academic study assistant built with **Python**, **LangChain (LCEL)**, **Google Gemini**, and **Streamlit** (configured for **Render** deployment). This repository also includes a Node.js/Express + React/TypeScript web runtime (`server.ts` and `src/`) so it can run interactively inside AI Studio preview environments on port `3000`.
 
 **GitHub Repository:** [Vedantvijayvargiya-06/AI_ChatBot](https://github.com/Vedantvijayvargiya-06/AI_ChatBot)
+**Live Render URL:** [dumb-chatbot.onrender.com](https://dumb-chatbot.onrender.com/)
 
 ---
 
