@@ -1,12 +1,12 @@
 # Smart Study Buddy — AI Study Assistant
 
-Smart Study Buddy is an AI-powered academic study assistant supporting **two deployment targets** in one repository:
-- **Vercel (React 19 + Vite + Serverless Functions)** — `src/`, `api/`, and `vercel.json` using `@google/genai` with SSE streaming
-- **Render (Python + LangChain + Streamlit)** — `app.py`, `chatbot/`, and `render.yaml`
+Smart Study Buddy is a fast, modern AI-powered academic study assistant built with **React 19, Vite, Tailwind CSS v4, and Google Gemini (`@google/genai`)**, deployed live on **Vercel** using stateless Node.js serverless API routes with real-time Server-Sent Events (SSE) streaming.
 
-**GitHub Repository:** [Vedantvijayvargiya-06/AI_ChatBot](https://github.com/Vedantvijayvargiya-06/AI_ChatBot)
-**Live Vercel URL:** [dumb-chatbot-brown.vercel.app](https://dumb-chatbot-brown.vercel.app/)
-**Live Render URL:** [dumb-chatbot.onrender.com](https://dumb-chatbot.onrender.com/)
+The repository also retains a **Python + LangChain (LCEL) + Streamlit** version (`app.py`, `chatbot/`, `render.yaml`) for local Python usage or optional Render hosting.
+
+- **Live App (Vercel):** [dumb-chatbot-brown.vercel.app](https://dumb-chatbot-brown.vercel.app/)
+- **GitHub Repository:** [Vedantvijayvargiya-06/AI_ChatBot](https://github.com/Vedantvijayvargiya-06/AI_ChatBot)
+- **Render (Streamlit — Currently Suspended):** `https://dumb-chatbot.onrender.com/` *(HTTP 503 — suspended by owner after migrating to Vercel)*
 
 ---
 
@@ -20,67 +20,206 @@ Smart Study Buddy is an AI-powered academic study assistant supporting **two dep
   - **Explain Like I'm a Beginner** — Plain-language analogies and zero-jargon examples
   - **Code Explainer** — Line-by-line code walkthroughs with time/space complexity
   - **Interview Preparation** — Technical questions with answer outlines and pitfalls
-- **10 Subject Focus Presets**: Python, Java, C, C++, DBMS, DSA, OS, CN, AI/ML, and Mathematics
+- **10 Subject Focus Presets:** Python, Java, C, C++, DBMS, DSA, OS, CN, AI/ML, and Mathematics
 - **Dynamic Starter Questions** tailored to the selected subject
-- **Live Word-by-Word Streaming** in both runtimes (`st.write_stream` on Render/Streamlit; SSE streaming + Stop button in the web preview)
-- **One-Click Follow-Up Actions** (**Simplify**, **Give example**, **Quiz me**, **Short notes**) under the latest AI response
-- **Modern Dual-Theme UI** (Dark & Light mode) using **Fraunces**, **Plus Jakarta Sans**, and **IBM Plex Mono**, ambient canvas styling, and audited WCAG contrast across Streamlit widgets and React components
-- **Markdown & Syntax-Highlighted Code Blocks** with copy-friendly answers and code blocks
-- **Session-Based Conversation Memory** (caps context at the last 10 successful turns and excludes failed responses)
-- **Clear Chat Confirmation** and **Retry Question** button on failed turns
-- **Hardened Gemini Integration** with API key validation, model fallback (`gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3-flash-preview` → `gemini-helium`), safe chunk extraction (`_chunk_to_text`), 60-second request timeouts, secret redaction in logs, and friendly error handling
+- **Live Streaming Responses** over SSE (`/api/chat/stream`) with an immediate `: connected` flush and a **Stop** button
+- **One-Click Follow-Up Actions** (**Simplify**, **Give example**, **Quiz me**, **Short notes**) under the latest answer
+- **Modern Dual-Theme UI** (Dark & Light mode) featuring **Fraunces**, **Plus Jakarta Sans**, and **IBM Plex Mono**, ambient canvas styling, and WCAG-audited contrast
+- **Markdown & Syntax-Highlighted Code Blocks** with one-click copy buttons for both answers and code snippets
+- **Session-Based Conversation Memory** (retains the last 10 successful turns and excludes failed responses; sent on each request so memory works across serverless cold starts)
+- **Clear Chat Confirmation** and **Retry Question** button on errors
+- **Hardened Gemini Integration:**
+  - Server-side API key validation (`GEMINI_API_KEY` or `GOOGLE_API_KEY`)
+  - Bounded `25s` per-attempt SDK timeout with `retryOptions: { attempts: 1 }` and a `52s` total request budget (prevents `504 FUNCTION_INVOCATION_TIMEOUT`)
+  - Automatic model fallback (`gemini-helium` → `gemini-3.5-flash-lite`) on `404`, `5xx`, timeout, or empty responses
+  - Non-streaming fallback when a stream omits `step.delta` text chunks
+  - Safe redacted runtime logging (`[study-buddy] model failure`)
 
 ---
 
 ## Technology Stack
 
-### Primary Stack (Render / Local Python)
+### Production Stack (Vercel + Local Web)
+| Technology | Purpose |
+| --- | --- |
+| React 19 + Vite 6 + Tailwind CSS v4 | Dual-theme responsive SPA |
+| Vercel Node.js Functions (`api/*.js`) | Native ESM serverless routes (`/api/health`, `/api/chat`, `/api/chat/stream`, `/api/chat/clear`) |
+| Express 5 (`server.ts`) | Local dev & preview server on port `3000` |
+| `@google/genai` (`^2.4.0`) | Server-side Gemini Interactions API with streaming |
+| `react-markdown`, `remark-gfm`, `highlight.js` | Safe Markdown & syntax-highlighted code rendering |
+
+### Optional Python Stack (Local / Render)
 | Technology | Purpose |
 | --- | --- |
 | Python 3.10–3.12 | Runtime |
 | Streamlit (`>=1.40,<2`) | Interactive web UI & WebSocket server |
-| LangChain (`langchain-core`) | Prompt templates & LCEL pipeline |
-| `langchain-google-genai` | Gemini LLM integration |
-| Google Gemini API | Generative AI model |
-| `python-dotenv` | Local `.env` loading |
-| `pytest` | Offline unit & UI test suite |
-
-### Web & Vercel Stack (React + Serverless Functions)
-| Technology | Purpose |
-| --- | --- |
-| Node.js 22 + Express / Vercel Functions | Server-side API routes (`/api/health`, `/api/chat`, `/api/chat/stream`, `/api/chat/clear`) |
-| `@google/genai` | Server-side Gemini Interactions API |
-| React 19 + Vite + Tailwind CSS v4 | Dual-theme responsive UI |
-| `highlight.js` + `react-markdown` | Safe Markdown & code highlighting |
+| LangChain (`langchain-core`, `langchain-google-genai`) | Prompt templates & LCEL pipeline |
+| `python-dotenv` & `pytest` | Local `.env` loading & offline tests |
 
 ---
 
-## Architecture Diagram
+## Architecture & API Routes
 
 ```text
-Student Question + Selected Study Mode + Subject Focus
+Student Question + Study Mode + Subject Focus + Last 10 Turns
                           │
                           ▼
-   ┌─────────────────────────────────────────────┐
-   │ System Prompt Builder (Mode + Subject)      │
-   │ + Last 10 Successful Conversation Turns     │
-   └─────────────────────────────────────────────┘
+  React/Vite Frontend (https://dumb-chatbot-brown.vercel.app/)
                           │
                           ▼
-   ┌─────────────────────────────────────────────┐
-   │ LangChain LCEL (Python/Streamlit)           │
-   │ ChatPromptTemplate | ChatGoogleGenerativeAI |
-   │                    | StrOutputParser        │
-   │                                             │
-   │ (or Express + @google/genai Interactions)   │
-   └─────────────────────────────────────────────┘
+   Vercel Serverless Functions (api/*.js) / Express (server.ts)
+     • GET  /api/health       -> { ok: true, runtime: "vercel" }
+     • POST /api/chat         -> JSON response (non-streaming)
+     • POST /api/chat/stream  -> Live SSE stream (: connected, delta, done, error)
+     • POST /api/chat/clear   -> Clears session memory
                           │
                           ▼
-       Google Gemini API (with model fallback)
+        Shared Gemini Helper (server/assistant.js)
+     • 25s attempt timeout, 52s budget, retryOptions: { attempts: 1 }
+     • Fallback chain: gemini-helium -> gemini-3.5-flash-lite
+     • Redacted error logging & stream -> non-stream recovery
                           │
                           ▼
-        Markdown Answer + Code Blocks + Copy
+                 Google Gemini API
 ```
+
+---
+
+## Project Structure
+
+```text
+├── api/
+│   ├── _lib.js            # Shared body reader (1MB cap) & JSON helpers
+│   ├── health.js          # GET /api/health (zero-dependency check)
+│   ├── chat.js            # POST /api/chat
+│   └── chat/
+│       ├── stream.js      # POST /api/chat/stream (SSE + : connected flush)
+│       └── clear.js       # POST /api/chat/clear
+├── server/
+│   ├── assistant.js       # Shared Gemini Interactions client (native ESM)
+│   └── assistant.d.ts     # TypeScript declarations for server.ts
+├── src/                   # React 19 UI, Markdown/CodeBlock, studyConfig
+├── server.ts              # Local Express + Vite middleware server
+├── vercel.json            # Vite build config, function maxDuration: 60, SPA rewrite
+├── package.json           # Node >=20.0.0, scripts: dev, build, start, lint
+├── app.py & chatbot/      # Optional Python/LangChain/Streamlit app
+├── render.yaml            # Optional Render Blueprint (service currently suspended)
+├── tests/                 # Offline Python unit & UI tests
+└── screenshots/           # App screenshots
+```
+
+---
+
+## Local Development
+
+### Web / Vercel Runtime (Recommended)
+
+```bash
+git clone https://github.com/Vedantvijayvargiya-06/AI_ChatBot.git
+cd AI_ChatBot
+npm install
+cp .env.example .env
+```
+
+Set your Gemini API key in `.env` (never commit `.env`):
+
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=
+STUDY_BUDDY_DEBUG=0
+```
+
+Run locally:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+### Optional Python / Streamlit Runtime
+
+```bash
+python -m venv venv
+venv\Scripts\activate      # Windows (or source venv/bin/activate on macOS/Linux)
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Open `http://localhost:8501`.
+
+---
+
+## Environment Variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes *(or `GOOGLE_API_KEY`)* | — | Google Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) |
+| `GOOGLE_API_KEY` | Alternative / Python | — | Used automatically if `GEMINI_API_KEY` is unset; required for Streamlit/Render |
+| `GEMINI_MODEL` | No | `gemini-helium` → `gemini-3.5-flash-lite` | Optional override to try a specific Gemini model first |
+| `STUDY_BUDDY_DEBUG` | No | `0` | Set to `1` to enable extra redacted debug logs |
+| `PYTHON_VERSION` | Render only | `"3.11.9"` | Python runtime version for `render.yaml` |
+
+---
+
+## Deploying to Vercel
+
+1. Push your latest code to GitHub (`Vedantvijayvargiya-06/AI_ChatBot`).
+2. Open [vercel.com/new](https://vercel.com/new) and import the repository.
+3. Confirm the settings auto-detected from `vercel.json`:
+   - **Framework Preset:** `Vite`
+   - **Install Command:** `npm install`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+4. Under **Environment Variables**, add `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), and optionally `GEMINI_MODEL`.
+5. Click **Deploy**.
+6. Verify `https://<your-project>.vercel.app/api/health` returns `{"ok":true,"runtime":"vercel"}`.
+
+> **Note:** Vercel serverless functions host the **React/Vite + `api/*.js`** runtime. The Python **Streamlit** app (`app.py`) requires persistent WebSockets and cannot run on Vercel serverless functions — use Render (or local Python) if you want to run the Streamlit version.
+
+---
+
+## Verification & Testing
+
+Build and type-check the Node.js/React app:
+
+```bash
+npm run lint
+npm run build
+```
+
+Syntax-check the native ESM serverless handlers:
+
+```bash
+node --check server/assistant.js api/_lib.js api/health.js api/chat.js api/chat/stream.js api/chat/clear.js
+```
+
+Run offline Python checks (requires Python dependencies installed):
+
+```bash
+python3 -m py_compile app.py chatbot/__init__.py chatbot/assistant.py tests/test_chatbot.py tests/test_ui.py
+python -m pytest -v
+```
+
+---
+
+## Security Practices
+
+- API keys are read strictly on the server from environment variables (`GEMINI_API_KEY` / `GOOGLE_API_KEY`), never hardcoded or shipped to the browser.
+- `.env` and `.streamlit/secrets.toml` are ignored via `.gitignore`.
+- Runtime error logs redact configured API keys before output.
+- Failed responses are never added to follow-up conversation context.
+- Request body parsing enforces a `1 MB` size limit.
+
+---
+
+## Troubleshooting
+
+- **`500 FUNCTION_INVOCATION_FAILED` on Vercel:** Ensure all files inside `api/` and `server/assistant.js` are plain `.js` native ESM modules and no stale `.ts` duplicates exist in `api/`.
+- **`504 FUNCTION_INVOCATION_TIMEOUT` or busy/unavailable errors:** `server/assistant.js` caps each call at `25s` with `retryOptions: { attempts: 1 }` and a `52s` total budget before falling back from `gemini-helium` to `gemini-3.5-flash-lite`. Check **Vercel → Project → Logs** for `[study-buddy] model failure` to inspect the exact redacted upstream error.
+- **Model not found (`404`):** Set `GEMINI_MODEL` in **Vercel → Settings → Environment Variables** to a model enabled for your key in Google AI Studio, then redeploy.
+- **Missing / rejected API key (`401`/`503`):** Verify `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) has no extra quotes or spaces, then redeploy.
+- **Rate limit (`429`):** Wait a minute for free-tier quota reset or use a billing-enabled API key.
 
 ---
 
@@ -94,212 +233,20 @@ Existing screenshots are located in `/screenshots/`:
 
 ---
 
-## Installation Instructions (Windows)
-
-1. Install **Python 3.10, 3.11, or 3.12** from [python.org](https://www.python.org/downloads/) and check **"Add Python to PATH"**.
-2. Clone the repository and open a terminal in the project folder:
-
-```cmd
-git clone https://github.com/Vedantvijayvargiya-06/AI_ChatBot.git
-cd AI_ChatBot
-```
-
-3. Create and activate a virtual environment:
-
-```cmd
-python -m venv venv
-venv\Scripts\activate
-```
-
-4. Install dependencies:
-
-```cmd
-pip install -r requirements.txt
-```
-
----
-
-## Google Gemini API Key Setup
-
-1. Open [Google AI Studio API Keys](https://aistudio.google.com/apikey) and sign in with your Google account.
-2. Click **Create API key** and copy it.
-3. Copy `.env.example` to `.env` in the project root:
-
-```cmd
-copy .env.example .env
-```
-
-4. Edit `.env` and set your key (no quotes, no extra spaces):
-
-```env
-GOOGLE_API_KEY=AIza...your_key_here
-GEMINI_MODEL=
-STUDY_BUDDY_DEBUG=0
-```
-
-Never commit `.env` to Git. It is already listed in `.gitignore`.
-
----
-
-## Local Execution
-
-```cmd
-venv\Scripts\activate
-streamlit run app.py
-```
-
-Open `http://localhost:8501` in your browser.
-
-To run the Node.js/React web preview locally:
-
-```bash
-npm install
-npm run dev
-```
-
-Open `http://localhost:3000`.
-
----
-
-## Environment Variables
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `GOOGLE_API_KEY` | Yes (Python/Render) | — | Your Google Gemini API key from Google AI Studio |
-| `GEMINI_API_KEY` | Optional (Node.js) | Falls back to `GOOGLE_API_KEY` | API key for the Express `@google/genai` runtime |
-| `GEMINI_MODEL` | No | `gemini-3.8-flash` → fallbacks | Override the default Gemini model name |
-| `STUDY_BUDDY_DEBUG` | No | `0` | Set to `1` to log redacted provider errors for debugging |
-| `PYTHON_VERSION` | Render Blueprint | `3.11.9` | Python runtime version on Render |
-
----
-
-## Deploying to Render (Step-by-Step)
-
-> **Live Status:** Verified online at **[dumb-chatbot.onrender.com](https://dumb-chatbot.onrender.com/)** (`/` and `/_stcore/health` returning `HTTP 200` / `ok`, `/_stcore/host-config` returning valid Streamlit config).
-
-### Option A — Deploy via Blueprint (`render.yaml`)
-
-1. Push your updated code to GitHub (`Vedantvijayvargiya-06/AI_ChatBot`).
-2. Sign in to [Render](https://dashboard.render.com/).
-3. Click **New + → Blueprint**.
-4. Connect your GitHub account and select `Vedantvijayvargiya-06/AI_ChatBot`.
-5. Render automatically detects `render.yaml` and configures:
-   - **Runtime:** Python (`3.11.9`)
-   - **Build command:** `pip install -r requirements.txt`
-   - **Start command:** `streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`
-   - **Health check path:** `/_stcore/health`
-6. When prompted for environment variables with `sync: false`:
-   - Paste your real key into **`GOOGLE_API_KEY`**.
-   - Leave **`GEMINI_MODEL`** blank unless you want to force a specific model.
-7. Click **Apply** and wait for the build to complete.
-
-### Option B — Manual Web Service Setup on Render
-
-1. Go to **New + → Web Service** and select your GitHub repository.
-2. Enter these exact settings:
-   - **Environment / Runtime:** `Python 3`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`
-   - **Health Check Path:** `/_stcore/health`
-3. Open **Environment** (in the left sidebar of your service settings on Render) → **Add Environment Variable**:
-   - Key: `GOOGLE_API_KEY`
-   - Value: your Gemini API key from Google AI Studio
-   - Optionally add `PYTHON_VERSION` = `3.11.9` and `STUDY_BUDDY_DEBUG` = `0`.
-4. Click **Save Changes** and **Manual Deploy → Deploy latest commit**.
-
----
-
-## Deploying to Vercel (Step-by-Step)
-
-> **Live Vercel URL:** **[dumb-chatbot-brown.vercel.app](https://dumb-chatbot-brown.vercel.app/)** (`/` `200`, `/api/health` `200`, `/api/chat` GET `405` / empty POST `400`, `/api/chat/stream` empty SSE error `200`, `/api/chat/clear` `200`).
-
-This repository includes a dedicated **React + Vite + Vercel Serverless Functions** setup (`vercel.json`, `api/health.js`, `api/chat.js`, `api/chat/stream.js`, `api/chat/clear.js`, `api/_lib.js`, and `server/assistant.js`) so it deploys cleanly to Vercel while keeping the Render Python/Streamlit files intact.
-
-1. Push the latest code (including `vercel.json`, `api/`, `server/`, `src/`, `package.json`, `tsconfig.json`, and `vite.config.ts`) to GitHub (`Vedantvijayvargiya-06/AI_ChatBot`).
-2. Sign in to [Vercel](https://vercel.com/new) and click **Add New → Project**.
-3. Import your GitHub repository `Vedantvijayvargiya-06/AI_ChatBot`.
-4. Confirm the build settings (auto-detected from `vercel.json`):
-   - **Framework Preset:** `Vite`
-   - **Install Command:** `npm install`
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-5. Open **Environment Variables** and add:
-   - **`GEMINI_API_KEY`** (or **`GOOGLE_API_KEY`**): your Gemini API key from Google AI Studio
-   - **`GEMINI_MODEL`** *(optional)*: leave blank to use the default fallback chain (`gemini-helium` → `gemini-3.5-flash-lite`), or set `gemini-3.8-flash` if your key needs it
-6. Click **Deploy**.
-7. Once deployed, open `https://<your-project>.vercel.app/api/health` and confirm it returns:
-   ```json
-   { "ok": true, "runtime": "vercel" }
-   ```
-
-> **Note:** Vercel serverless functions cannot host the Python **Streamlit** app (`app.py`) because Streamlit requires persistent WebSockets. On Vercel, users run the **React/Vite** app backed by stateless `api/` serverless functions (the browser sends the last 10 turns on every request so conversation memory works across cold starts). Keep **Render** for the Python/LangChain/Streamlit version.
-
----
-
-## Testing
-
-Run the offline Python test suite (no Gemini API key or internet required):
-
-```cmd
-python -m pytest -v
-```
-
-Run Python syntax validation across all Python files:
-
-```bash
-python3 -m py_compile app.py chatbot/__init__.py chatbot/assistant.py tests/test_chatbot.py tests/test_ui.py
-```
-
-Build and type-check the Node.js/React web runtime:
-
-```bash
-npm run lint
-npm run build
-```
-
----
-
-## Security Practices
-
-- API keys are read strictly from environment variables (`GOOGLE_API_KEY` / `GEMINI_API_KEY`), never hardcoded.
-- `.env` and `.streamlit/secrets.toml` are excluded from Git via `.gitignore`.
-- Debug logging automatically redacts configured API keys before writing to logs.
-- User-facing errors never expose raw stack traces or provider secrets (`showErrorDetails = false` in `.streamlit/config.toml`).
-- Failed AI responses are never added to follow-up conversation context.
-
----
-
-## Troubleshooting
-
-- **Missing API key error:** Confirm `GOOGLE_API_KEY` is set in `.env` (locally) or in **Render → Environment** with no quotes or trailing spaces, then restart/redeploy.
-- **Model not found (404):** Set `GEMINI_MODEL` to a model enabled for your key in Google AI Studio.
-- **Rate limit (429):** Wait a minute for free-tier quota reset or switch to a billing-enabled API key.
-- **504 `FUNCTION_INVOCATION_TIMEOUT` or busy/unavailable on Vercel:** `server/assistant.js` sets `timeout: 25_000` and `retryOptions: { attempts: 1 }` on the `@google/genai` client (disabling its default 5-attempt exponential backoff) with a `52s` total budget and automatic fallback from `gemini-helium` to `gemini-3.5-flash-lite` on timeout, 5xx, 404, or empty responses. If a specific model still times out, check **Vercel → Project → Logs** for `[study-buddy] model failure` and set `GEMINI_MODEL` to a model enabled for your key.
-- **Inspecting unexpected errors:** Check **Vercel → Project → Logs** (runtime logs) for `[study-buddy] model failure`, or temporarily set `STUDY_BUDDY_DEBUG=1` on Render, then set it back to `0`.
-
----
-
 ## Final Deployment Checklist
 
-- [x] Vercel deployment live at `https://dumb-chatbot-brown.vercel.app/` (`/` `HTTP 200`, `text/html`)
-- [x] Vercel `/api/health` returns `200` `{"ok":true,"runtime":"vercel"}`
-- [x] Vercel `/api/chat` GET returns `405` and empty POST returns `400` (`empty`)
-- [x] Vercel `/api/chat/stream` empty POST returns `200` SSE `error` (`empty`) and `/api/chat/clear` returns `200` `{"ok":true}`
-- [x] Fixed `504 FUNCTION_INVOCATION_TIMEOUT` & empty-response fallback in `server/assistant.js` (bounded `25s` SDK timeout, `retryOptions: { attempts: 1 }`, `52s` total budget, automatic fallback `gemini-helium` → `gemini-3.5-flash-lite` on timeout/5xx/404/empty)
-- [x] Added immediate SSE `: connected` flush in `api/chat/stream.js`
-- [x] Confirmed no `.pdf` documentation files exist in the repository
-- [x] Render Python service live at `https://dumb-chatbot.onrender.com/` (`HTTP/2 200`)
-- [x] Render health check `/_stcore/health` returns `ok`, `/_stcore/host-config` responds with valid JSON, `_streamlit_xsrf` configured (`SameSite=Lax`)
-- [x] `render.yaml` configured (`PYTHON_VERSION: "3.11.9"`, empty optional `GEMINI_MODEL`, `sync: false` for `GOOGLE_API_KEY`)
-- [x] Custom CSS/HTML switched to `st.html(...)` with zero blank lines (no leaked CSS text)
-- [x] Safe Gemini chunk parsing (`_chunk_to_text`), secret redaction, model fallback, and Retry flow added
-- [x] Node.js/React web app builds (`npm run build`), passes `tsc --noEmit`, and streams over SSE
+- [x] Production app live on Vercel at `https://dumb-chatbot-brown.vercel.app/` (`HTTP 200`, `text/html`)
+- [x] `GET /api/health` returns `200` `{"ok":true,"runtime":"vercel"}`
+- [x] `GET /api/chat` returns `405` and empty `POST /api/chat` returns `400` (`empty`)
+- [x] Empty `POST /api/chat/stream` returns SSE `error` (`empty`) and `POST /api/chat/clear` returns `200` `{"ok":true}`
+- [x] Live `POST /api/chat/stream` verified end-to-end on Vercel (`: connected` flush, live `delta` chunks, full `done` answer, `HTTP 200`)
+- [x] Serverless routes migrated to native ESM `.js` (`api/*.js` + `server/assistant.js`), old `.ts` duplicates removed
+- [x] Timeout & fallback hardened (`25s` per attempt, `retryOptions: { attempts: 1 }`, `52s` total budget, fallback `gemini-helium` → `gemini-3.5-flash-lite` on timeout/5xx/404/empty)
+- [x] `npm run lint` (`tsc --noEmit`), `npm run build` (`vite build`), and `node --check` pass
 - [x] Python syntax (`py_compile`) passes for `app.py`, `chatbot/`, and `tests/`
-- [ ] Push updated `server/assistant.js`, `server/assistant.d.ts`, `api/chat/stream.js`, and `README.md` to GitHub so Vercel redeploys the timeout fix
-- [ ] Retest a live question on `https://dumb-chatbot-brown.vercel.app/` after redeploy and check Vercel **Logs** if any model fails
-- [ ] Run `python -m pytest -v` locally after installing `requirements.txt` (not available in this Node.js build container)
-- [ ] Manually test one live question, follow-up button, theme switch, and Clear Chat in your browser on `https://dumb-chatbot.onrender.com/`
-- [ ] Confirm `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) is saved in **Vercel → Environment Variables** and **Render → Environment**
+- [x] Confirmed no `.pdf` documentation files exist in the repository
+- [x] Legacy Render deployment (`https://dumb-chatbot.onrender.com/`) checked — currently `503 Service Suspended` by owner
+- [ ] Run `python -m pytest -v` locally if using the optional Python/Streamlit version
 
 ---
 
