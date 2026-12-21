@@ -204,6 +204,7 @@ function extractErrorInfo(err) {
     for (const attr of ["code", "statusCode", "status"]) {
       const val = cur[attr];
       if (typeof val === "number") codes.add(val);
+      if (typeof val === "string") texts.push(val.toLowerCase());
     }
     if (cur.response && typeof cur.response === "object") {
       if (typeof cur.response.status === "number") codes.add(cur.response.status);
@@ -216,6 +217,40 @@ function extractErrorInfo(err) {
   if (typeof err === "string") texts.push(err.toLowerCase());
 
   return { text: texts.join(" | "), codes, names: names.join(" ") };
+}
+
+function extractTextFromSteps(steps) {
+  if (!Array.isArray(steps)) return "";
+  const parts = [];
+  for (const step of steps) {
+    if (!step || typeof step !== "object") continue;
+    if (step.type === "model_output" && Array.isArray(step.content)) {
+      for (const block of step.content) {
+        if (block && block.type === "text" && typeof block.text === "string") {
+          parts.push(block.text);
+        }
+      }
+    }
+  }
+  return parts.join("");
+}
+
+function extractErrorFromSteps(steps) {
+  if (!Array.isArray(steps)) return null;
+  for (const step of steps) {
+    if (step && typeof step === "object" && step.type === "model_output" && step.error) {
+      return step.error;
+    }
+  }
+  return null;
+}
+
+function extractInteractionText(interaction) {
+  if (!interaction || typeof interaction !== "object") return "";
+  if (typeof interaction.output_text === "string" && interaction.output_text.trim()) {
+    return interaction.output_text;
+  }
+  return extractTextFromSteps(interaction.steps);
 }
 
 export function classifyError(err) {
@@ -434,8 +469,35 @@ export async function askQuestion(options) {
           REQUEST_TIMEOUT_MS
         );
 
-        const text = (interaction.output_text ?? "").trim();
+        let text = extractInteractionText(interaction).trim();
         if (!text) {
+          const stepErr = extractErrorFromSteps(interaction.steps);
+          if (stepErr) throw stepErr;
+        }
+        if (!text && genConfig) {
+          const retryInteraction = await withTimeout(
+            ai.interactions.create({
+              model,
+              input,
+              system_instruction: systemInstruction,
+              store: false,
+            }),
+            REQUEST_TIMEOUT_MS
+          );
+          text = extractInteractionText(retryInteraction).trim();
+          const retryErr = !text
+            ? extractErrorFromSteps(retryInteraction.steps)
+            : null;
+          if (retryErr) throw retryErr;
+        }
+        if (!text) {
+          console.warn("[study-buddy] empty ask response", {
+            model,
+            status: interaction?.status ?? "unknown",
+            stepTypes: Array.isArray(interaction?.steps)
+              ? interaction.steps.map((s) => s?.type).slice(0, 10)
+              : [],
+          });
           throw new StudyBuddyError(
             "The model returned an empty answer. Please rephrase your question and try again.",
             "unknown",
@@ -506,20 +568,92 @@ export async function streamQuestion(options, onChunk) {
           store: false,
         });
 
+        const eventTypes = [];
+        let lastStatus = "unknown";
+        let fallbackStepText = "";
+
         for await (const event of stream) {
+          if (event?.event_type && eventTypes.length < 20) {
+            eventTypes.push(event.event_type);
+          }
+
+          if (event?.event_type === "error") {
+            throw event.error ?? new Error("Upstream Gemini stream error");
+          }
+
           if (
-            event.event_type === "step.delta" &&
+            event?.event_type === "step.delta" &&
             event.delta?.type === "text" &&
             event.delta.text
           ) {
             emittedAny = true;
             fullText += event.delta.text;
             onChunk(event.delta.text);
+            continue;
+          }
+
+          if (event?.event_type === "step.start" && event.step) {
+            if (event.step.error) throw event.step.error;
+            if (!emittedAny && event.step.type === "model_output") {
+              fallbackStepText += extractTextFromSteps([event.step]);
+            }
+            continue;
+          }
+
+          if (
+            event?.event_type === "interaction.completed" &&
+            event.interaction
+          ) {
+            lastStatus = event.interaction.status ?? lastStatus;
+            const stepErr = extractErrorFromSteps(event.interaction.steps);
+            if (stepErr && !emittedAny) throw stepErr;
+            if (!emittedAny) {
+              const completedText = extractInteractionText(event.interaction);
+              if (completedText.trim()) {
+                fallbackStepText = completedText;
+              }
+            }
           }
         }
 
-        const trimmed = fullText.trim();
+        let trimmed = fullText.trim();
+        if (!trimmed && fallbackStepText.trim()) {
+          trimmed = fallbackStepText.trim();
+          emittedAny = true;
+          onChunk(trimmed);
+        }
+
         if (!trimmed) {
+          // Recover from streams that omit delta text chunks or clash with thinking_level.
+          const fallback = await withTimeout(
+            ai.interactions.create({
+              model,
+              input,
+              system_instruction: systemInstruction,
+              store: false,
+            }),
+            25_000
+          );
+          const fallbackText = extractInteractionText(fallback).trim();
+          const fallbackErr = !fallbackText
+            ? extractErrorFromSteps(fallback?.steps)
+            : null;
+          if (fallbackErr) throw fallbackErr;
+          if (fallbackText) {
+            trimmed = fallbackText;
+            emittedAny = true;
+            onChunk(trimmed);
+          } else {
+            lastStatus = fallback?.status ?? lastStatus;
+          }
+        }
+
+        if (!trimmed) {
+          console.warn("[study-buddy] empty stream response", {
+            model,
+            lastStatus,
+            eventTypes,
+          });
           throw new StudyBuddyError(
             "The model returned an empty answer. Please rephrase your question and try again.",
             "unknown",
