@@ -184,7 +184,7 @@ export function getApiKey(): string {
     key === "your_api_key_here"
   ) {
     throw new StudyBuddyError(
-      "Gemini API key is not configured. Please add GEMINI_API_KEY in Settings > Secrets and try again.",
+      "Gemini API key is not configured. Add GEMINI_API_KEY (or GOOGLE_API_KEY) to your environment variables and try again.",
       "missing_key",
       503
     );
@@ -193,7 +193,9 @@ export function getApiKey(): string {
 }
 
 export function getModelNames(): string[] {
-  const custom = (process.env.GEMINI_MODEL || "").trim();
+  const custom = (process.env.GEMINI_MODEL || "")
+    .trim()
+    .replace(/^["']|["']$/g, "");
   if (custom) {
     return [custom, ...DEFAULT_MODELS.filter((m) => m !== custom)];
   }
@@ -281,7 +283,7 @@ export function classifyError(err: unknown): StudyBuddyError {
     text.includes("unauthenticated")
   ) {
     return new StudyBuddyError(
-      "Your Gemini API key was rejected. Please check the API key in Settings > Secrets and try again.",
+      "Your Gemini API key was rejected. Check GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment variables and try again.",
       "invalid_key",
       401
     );

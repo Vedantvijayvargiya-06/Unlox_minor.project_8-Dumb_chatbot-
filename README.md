@@ -1,6 +1,8 @@
 # Smart Study Buddy — AI Study Assistant
 
-Smart Study Buddy is an AI-powered academic study assistant built with **Python**, **LangChain (LCEL)**, **Google Gemini**, and **Streamlit** (configured for **Render** deployment). This repository also includes a Node.js/Express + React/TypeScript web runtime (`server.ts` and `src/`) so it can run interactively inside AI Studio preview environments on port `3000`.
+Smart Study Buddy is an AI-powered academic study assistant supporting **two deployment targets** in one repository:
+- **Vercel (React 19 + Vite + Serverless Functions)** — `src/`, `api/`, and `vercel.json` using `@google/genai` with SSE streaming
+- **Render (Python + LangChain + Streamlit)** — `app.py`, `chatbot/`, and `render.yaml`
 
 **GitHub Repository:** [Vedantvijayvargiya-06/AI_ChatBot](https://github.com/Vedantvijayvargiya-06/AI_ChatBot)
 **Live Render URL:** [dumb-chatbot.onrender.com](https://dumb-chatbot.onrender.com/)
@@ -42,10 +44,10 @@ Smart Study Buddy is an AI-powered academic study assistant built with **Python*
 | `python-dotenv` | Local `.env` loading |
 | `pytest` | Offline unit & UI test suite |
 
-### Live Preview Runtime (AI Studio Node.js)
+### Web & Vercel Stack (React + Serverless Functions)
 | Technology | Purpose |
 | --- | --- |
-| Node.js 22 + Express | Server-side API proxy (`/api/chat`, `/api/health`) |
+| Node.js 22 + Express / Vercel Functions | Server-side API routes (`/api/health`, `/api/chat`, `/api/chat/stream`, `/api/chat/clear`) |
 | `@google/genai` | Server-side Gemini Interactions API |
 | React 19 + Vite + Tailwind CSS v4 | Dual-theme responsive UI |
 | `highlight.js` + `react-markdown` | Safe Markdown & code highlighting |
@@ -206,16 +208,28 @@ Open `http://localhost:3000`.
 
 ---
 
-## Vercel Compatibility Assessment
+## Deploying to Vercel (Step-by-Step)
 
-**Recommendation: Use Render (or similar persistent container hosting) for the existing Streamlit application — do not deploy Streamlit to Vercel.**
+This repository includes a dedicated **React + Vite + Vercel Serverless Functions** setup (`vercel.json`, `api/health.ts`, `api/chat.ts`, `api/chat/stream.ts`, `api/chat/clear.ts`, and `api/_lib.ts`) so it deploys cleanly to Vercel while keeping the Render Python/Streamlit files intact.
 
-Why Vercel is not a fit for Streamlit:
-- Streamlit requires a **long-running Python process** and **persistent WebSocket connections** (`/_stcore/stream`) to manage session state and real-time UI updates.
-- Vercel is designed for **static sites and short-lived stateless serverless functions**, which terminate between requests and do not support persistent Streamlit WebSocket servers.
-- Hosting Smart Study Buddy on Vercel would require **dropping Streamlit and LangChain Python** and rewriting the entire app as a Next.js/React frontend with stateless serverless API routes.
+1. Push the latest code (including `vercel.json`, `api/`, `server/`, `src/`, `package.json`, `tsconfig.json`, and `vite.config.ts`) to GitHub (`Vedantvijayvargiya-06/AI_ChatBot`).
+2. Sign in to [Vercel](https://vercel.com/new) and click **Add New → Project**.
+3. Import your GitHub repository `Vedantvijayvargiya-06/AI_ChatBot`.
+4. Confirm the build settings (auto-detected from `vercel.json`):
+   - **Framework Preset:** `Vite`
+   - **Install Command:** `npm install`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+5. Open **Environment Variables** and add:
+   - **`GEMINI_API_KEY`** (or **`GOOGLE_API_KEY`**): your Gemini API key from Google AI Studio
+   - **`GEMINI_MODEL`** *(optional)*: leave blank to use the default (`gemini-helium`), or set `gemini-3.8-flash` if your key needs it
+6. Click **Deploy**.
+7. Once deployed, open `https://<your-project>.vercel.app/api/health` and confirm it returns:
+   ```json
+   { "ok": true, "runtime": "vercel" }
+   ```
 
-Because Render natively supports Python web services, `$PORT` binding, `/_stcore/health`, and WebSockets out of the box, **Render is the recommended deployment target** while keeping the existing Python + LangChain + Streamlit codebase intact.
+> **Note:** Vercel serverless functions cannot host the Python **Streamlit** app (`app.py`) because Streamlit requires persistent WebSockets. On Vercel, users run the **React/Vite** app backed by stateless `api/` serverless functions (the browser sends the last 10 turns on every request so conversation memory works across cold starts). Keep **Render** for the Python/LangChain/Streamlit version.
 
 ---
 
@@ -271,8 +285,11 @@ npm run build
 - [x] `render.yaml` configured (`PYTHON_VERSION: "3.11.9"`, empty optional `GEMINI_MODEL`, `sync: false` for `GOOGLE_API_KEY`)
 - [x] Custom CSS/HTML switched to `st.html(...)` with zero blank lines (no leaked CSS text)
 - [x] Safe Gemini chunk parsing (`_chunk_to_text`), secret redaction, model fallback, and Retry flow added
-- [x] Node.js/React live preview builds (`npm run build`), passes `tsc --noEmit`, and streams over SSE
+- [x] Node.js/React web app builds (`npm run build`), passes `tsc --noEmit`, and streams over SSE
+- [x] Vercel deployment config ready (`vercel.json`, `api/health.ts`, `api/chat.ts`, `api/chat/stream.ts`, `api/chat/clear.ts`, `api/_lib.ts`)
 - [x] Python syntax (`py_compile`) passes for `app.py`, `chatbot/`, and `tests/`
+- [ ] Push latest changes to GitHub and deploy on Vercel with `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) configured
+- [ ] Verify `https://<your-project>.vercel.app/api/health` returns `{"ok":true,"runtime":"vercel"}` and test a live question
 - [ ] Run `python -m pytest -v` locally after installing `requirements.txt` (not available in this Node.js build container)
 - [ ] Manually test one live question, follow-up button, theme switch, and Clear Chat in your browser on `https://dumb-chatbot.onrender.com/`
 - [ ] Confirm `GOOGLE_API_KEY` (and optional `GEMINI_MODEL=gemini-3.8-flash`) are saved in **Render → Environment**
