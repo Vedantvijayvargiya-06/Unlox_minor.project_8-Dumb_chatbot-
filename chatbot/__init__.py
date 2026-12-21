@@ -18,6 +18,7 @@ from chatbot.assistant import (
     get_prompt,
     normalize_mode,
     normalize_subject,
+    stream_question,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "get_prompt",
     "normalize_mode",
     "normalize_subject",
+    "stream_question",
 ]

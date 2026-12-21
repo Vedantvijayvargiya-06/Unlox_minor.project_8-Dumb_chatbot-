@@ -7,6 +7,7 @@ import {
   askQuestion,
   classifyError,
   clearSession,
+  streamQuestion,
   StudyBuddyError,
 } from "./server/assistant.ts";
 
@@ -14,6 +15,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === "production";
+
+function parseSessionId(raw: unknown): string | undefined {
+  return typeof raw === "string" && raw.trim()
+    ? raw.trim().slice(0, 128)
+    : undefined;
+}
 
 async function startServer(): Promise<void> {
   const app = express();
@@ -32,15 +39,11 @@ async function startServer(): Promise<void> {
         mode?: unknown;
         subject?: unknown;
       };
-      const sessionId =
-        typeof body.sessionId === "string" && body.sessionId.trim()
-          ? body.sessionId.trim().slice(0, 128)
-          : undefined;
 
       const result = await askQuestion({
         question: body.question,
         history: body.history,
-        sessionId,
+        sessionId: parseSessionId(body.sessionId),
         mode: body.mode,
         subject: body.subject,
       });
@@ -56,13 +59,57 @@ async function startServer(): Promise<void> {
     }
   });
 
+  app.post("/api/chat/stream", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      question?: unknown;
+      history?: unknown;
+      sessionId?: unknown;
+      mode?: unknown;
+      subject?: unknown;
+    };
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    try {
+      const result = await streamQuestion(
+        {
+          question: body.question,
+          history: body.history,
+          sessionId: parseSessionId(body.sessionId),
+          mode: body.mode,
+          subject: body.subject,
+        },
+        (delta) => sendEvent({ type: "delta", text: delta })
+      );
+      sendEvent({ type: "done", ...result });
+    } catch (err) {
+      const friendly =
+        err instanceof StudyBuddyError ? err : classifyError(err);
+      sendEvent({
+        type: "error",
+        error: friendly.message,
+        kind: friendly.kind,
+      });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
   app.post("/api/chat/clear", (req: Request, res: Response) => {
     const body = (req.body ?? {}) as { sessionId?: unknown };
-    const sessionId =
-      typeof body.sessionId === "string" && body.sessionId.trim()
-        ? body.sessionId.trim().slice(0, 128)
-        : undefined;
-    clearSession(sessionId);
+    clearSession(parseSessionId(body.sessionId));
     res.json({ ok: true });
   });
 

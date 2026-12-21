@@ -524,3 +524,71 @@ def ask_question(
             kind="unknown",
         )
     return answer_text
+
+
+def stream_question(
+    question: str,
+    history: Sequence[dict] | None = None,
+    chain=None,
+    mode: str | None = "chat",
+    subject: str | None = None,
+):
+    """Yield response text chunks as Gemini streams them through the LCEL chain.
+
+    Automatically falls back to the next candidate model if a 404/5xx occurs
+    before any chunk has been emitted.
+    """
+    clean_question = (question or "").strip()
+    if not clean_question:
+        raise StudyBuddyError("Please type a question before sending.", kind="empty")
+    if len(clean_question) > MAX_QUESTION_LENGTH:
+        raise StudyBuddyError(
+            f"Your question is too long (max {MAX_QUESTION_LENGTH} characters). Please shorten it.",
+            kind="empty",
+        )
+
+    payload = {"question": clean_question, "history": _to_history(history)}
+    mode_key = normalize_mode(mode)
+    subject_name = normalize_subject(subject)
+
+    if chain is not None:
+        try:
+            for chunk in chain.stream(payload):
+                if chunk:
+                    yield str(chunk)
+            return
+        except Exception as exc:  # noqa: BLE001 - safe error classification
+            raise classify_error(exc) from None
+
+    get_api_key()
+    last_error: StudyBuddyError | None = None
+
+    for model_name in get_model_names():
+        emitted = False
+        try:
+            active_chain = build_chain(
+                model_name=model_name,
+                mode=mode_key,
+                subject=subject_name,
+            )
+            for chunk in active_chain.stream(payload):
+                if chunk:
+                    emitted = True
+                    yield str(chunk)
+            if not emitted:
+                raise StudyBuddyError(
+                    "The model returned an empty answer. Please rephrase your question and try again.",
+                    kind="unknown",
+                )
+            return
+        except Exception as exc:  # noqa: BLE001 - safe error classification
+            last_error = classify_error(exc)
+            _log_error(exc, model_name, last_error.kind)
+            if emitted or last_error.kind not in ("model", "server"):
+                raise last_error from None
+
+    raise last_error or StudyBuddyError(
+        "Unable to generate a response right now. Please try again.",
+        kind="unknown",
+    )
+

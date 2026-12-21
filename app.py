@@ -17,8 +17,8 @@ from chatbot.assistant import (
     SUBJECT_OPTIONS,
     SUBJECT_STARTERS,
     StudyBuddyError,
-    ask_question,
     get_api_key,
+    stream_question,
 )
 
 st.set_page_config(
@@ -36,9 +36,32 @@ DEFAULT_SAMPLES = [
     "What is a database and why do we need it?",
 ]
 
+FOLLOW_UP_ACTIONS = [
+    (
+        "Simplify",
+        "eli5",
+        "Explain your previous answer even more simply with an everyday analogy.",
+    ),
+    (
+        "Give example",
+        "study",
+        "Give me a concrete worked example based on your previous answer.",
+    ),
+    (
+        "Quiz me",
+        "quiz",
+        "Create a quick 5-question MCQ quiz on the topic we just covered.",
+    ),
+    (
+        "Short notes",
+        "notes",
+        "Turn your previous answer into concise exam revision notes.",
+    ),
+]
+
 WELCOME_SUBTITLE = (
-    "Ask any academic question, switch to step-by-step explanations, turn topics into "
-    "revision notes, generate practice quizzes, or break down code line by line."
+    "Answers stream in live as you ask. Switch between step-by-step explanations, "
+    "revision notes, MCQs, beginner analogies, code walkthroughs, and interview prep anytime."
 )
 
 
@@ -47,6 +70,7 @@ def init_state() -> None:
     defaults = {
         "messages": [],  # list[{"role", "content", "mode", "subject", "error"}]
         "pending_question": None,
+        "pending_mode": None,
         "mode": "chat",
         "subject": "All subjects",
         "theme": "dark",
@@ -59,96 +83,348 @@ def init_state() -> None:
 
 
 def get_theme_css(theme: str) -> str:
-    """Return clean responsive CSS for dark or light mode."""
+    """Return high-contrast, fully audited CSS for BOTH Dark and Light modes.
+
+    Explicitly styles all native Streamlit widgets (sidebar, selectboxes,
+    popovers, radio labels, chat input, expanders, code blocks, tables,
+    scrollbars, and buttons) so zero split-brain contrast issues occur when
+    toggling between dark and light themes.
+    """
     if theme == "light":
-        bg = "#f8fafc"
+        canvas = "#f8fafc"
         panel = "#ffffff"
         surface = "#ffffff"
+        user_surface = "#f1f5f9"
         border = "#e2e8f0"
+        border_strong = "#cbd5e1"
         text = "#0f172a"
         muted = "#475569"
+        placeholder = "#64748b"
+        accent = "#4f46e5"
+        accent_hover = "#4338ca"
         hero_bg = "linear-gradient(135deg, #eef2ff 0%, #f0f9ff 60%, #ffffff 100%)"
         code_bg = "#f1f5f9"
+        code_text = "#0f172a"
+        inline_code_bg = "#e2e8f0"
+        inline_code_text = "#312e81"
+        link_color = "#4338ca"
+        btn_bg = "#f8fafc"
+        btn_hover_bg = "#eef2ff"
+        btn_hover_text = "#312e81"
+        input_bg = "#f8fafc"
+        scroll_track = "#f1f5f9"
+        scroll_thumb = "#cbd5e1"
+        color_scheme = "light"
     else:
-        bg = "#0b1120"
-        panel = "#0f172a"
-        surface = "#111a2e"
-        border = "#1e293b"
+        canvas = "#090e1a"
+        panel = "#111827"
+        surface = "#111827"
+        user_surface = "#172033"
+        border = "#1f2937"
+        border_strong = "#334155"
         text = "#f1f5f9"
-        muted = "#94a3b8"
-        hero_bg = "linear-gradient(135deg, #172038 0%, #111c33 60%, #0f172a 100%)"
-        code_bg = "#0a0f1c"
+        muted = "#cbd5e1"
+        placeholder = "#94a3b8"
+        accent = "#6366f1"
+        accent_hover = "#4f46e5"
+        hero_bg = "linear-gradient(135deg, #17203a 0%, #111c33 60%, #111827 100%)"
+        code_bg = "#0b1221"
+        code_text = "#e2e8f0"
+        inline_code_bg = "#1e293b"
+        inline_code_text = "#c7d2fe"
+        link_color = "#93c5fd"
+        btn_bg = "#172033"
+        btn_hover_bg = "#1e293b"
+        btn_hover_text = "#ffffff"
+        input_bg = "#090e1a"
+        scroll_track = "#090e1a"
+        scroll_thumb = "#263349"
+        color_scheme = "dark"
 
     return f"""
     <style>
-      .stApp {{
-        background-color: {bg};
-        color: {text};
+      :root {{
+        color-scheme: {color_scheme};
       }}
-      [data-testid="stSidebar"] {{
-        background-color: {panel};
+
+      html, body, .stApp, [data-testid="stAppViewContainer"] {{
+        background-color: {canvas} !important;
+        color: {text} !important;
+      }}
+
+      /* Top header & bottom bar */
+      [data-testid="stHeader"] {{
+        background-color: {panel} !important;
+        border-bottom: 1px solid {border};
+      }}
+      [data-testid="stHeader"] button,
+      [data-testid="stHeader"] svg {{
+        color: {text} !important;
+      }}
+      [data-testid="stBottom"],
+      [data-testid="stBottom"] > div,
+      [data-testid="stBottomBlockContainer"] {{
+        background-color: {panel} !important;
+        border-top: 1px solid {border};
+      }}
+
+      /* Sidebar surfaces & text */
+      [data-testid="stSidebar"],
+      [data-testid="stSidebarContent"] {{
+        background-color: {panel} !important;
         border-right: 1px solid {border};
+        color: {text} !important;
       }}
+      [data-testid="stSidebar"] h1,
+      [data-testid="stSidebar"] h2,
+      [data-testid="stSidebar"] h3,
+      [data-testid="stSidebar"] p,
+      [data-testid="stSidebar"] label,
+      [data-testid="stSidebar"] span,
+      [data-testid="stSidebar"] div[data-testid="stMarkdownContainer"] {{
+        color: {text} !important;
+      }}
+      [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+      [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
+        color: {muted} !important;
+      }}
+
+      /* Selectboxes, popovers & radio buttons */
+      [data-testid="stSelectbox"] > div > div,
+      [data-baseweb="select"] > div {{
+        background-color: {btn_bg} !important;
+        color: {text} !important;
+        border: 1px solid {border_strong} !important;
+        border-radius: 10px !important;
+      }}
+      [data-baseweb="select"] span,
+      [data-baseweb="select"] svg {{
+        color: {text} !important;
+        fill: {text} !important;
+      }}
+      [data-baseweb="popover"],
+      [data-baseweb="popover"] ul,
+      [role="listbox"] {{
+        background-color: {panel} !important;
+        border: 1px solid {border_strong} !important;
+        color: {text} !important;
+      }}
+      [role="option"] {{
+        background-color: {panel} !important;
+        color: {text} !important;
+      }}
+      [role="option"]:hover,
+      [role="option"][aria-selected="true"] {{
+        background-color: {btn_hover_bg} !important;
+        color: {btn_hover_text} !important;
+      }}
+      [data-testid="stRadio"] label p {{
+        color: {text} !important;
+      }}
+
+      /* Main layout container */
       .block-container {{
-        max-width: 900px;
-        padding-top: 2rem;
-        padding-bottom: 5rem;
+        max-width: 880px;
+        padding-top: 1.75rem;
+        padding-bottom: 5.5rem;
       }}
+
+      /* Hero & metadata */
       .ssb-hero {{
         background: {hero_bg};
         border: 1px solid {border};
         border-radius: 18px;
-        padding: 1.75rem 2rem;
+        padding: 1.85rem 2rem;
         margin-bottom: 1.25rem;
       }}
       .ssb-hero h1 {{
         margin: 0;
-        font-size: 2rem;
+        font-size: 1.95rem;
         font-weight: 700;
         letter-spacing: -0.02em;
         color: {text};
+        line-height: 1.25;
       }}
       .ssb-hero p {{
-        margin: 0.55rem 0 0;
-        font-size: 1rem;
-        line-height: 1.6;
+        margin: 0.6rem 0 0;
+        font-size: 0.98rem;
+        line-height: 1.65;
         color: {muted};
       }}
       .ssb-meta {{
-        font-size: 0.78rem;
+        font-size: 0.8rem;
         color: {muted};
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.85rem;
+        font-weight: 500;
       }}
+      .ssb-meta strong {{
+        color: {text};
+      }}
+
+      /* Chat bubbles & Markdown */
       [data-testid="stChatMessage"] {{
-        background-color: {surface};
-        border: 1px solid {border};
-        border-radius: 14px;
-        padding: 0.9rem 1.1rem;
-        margin-bottom: 0.75rem;
+        background-color: {surface} !important;
+        border: 1px solid {border} !important;
+        border-radius: 16px;
+        padding: 1rem 1.15rem;
+        margin-bottom: 0.85rem;
+        color: {text} !important;
       }}
-      [data-testid="stChatMessage"] pre {{
-        background-color: {code_bg};
-        border: 1px solid {border};
-        border-radius: 10px;
+      [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
+        background-color: {user_surface} !important;
+        border-color: {border_strong} !important;
       }}
+      [data-testid="stChatMessage"] p,
+      [data-testid="stChatMessage"] li,
+      [data-testid="stChatMessage"] span,
+      [data-testid="stChatMessage"] td,
+      [data-testid="stChatMessage"] blockquote {{
+        color: {muted} !important;
+        line-height: 1.68;
+      }}
+      [data-testid="stChatMessage"] h1,
+      [data-testid="stChatMessage"] h2,
+      [data-testid="stChatMessage"] h3,
+      [data-testid="stChatMessage"] h4,
+      [data-testid="stChatMessage"] strong,
+      [data-testid="stChatMessage"] th {{
+        color: {text} !important;
+      }}
+      [data-testid="stChatMessage"] a {{
+        color: {link_color} !important;
+      }}
+      [data-testid="stChatMessage"] table {{
+        border-collapse: collapse;
+      }}
+      [data-testid="stChatMessage"] th,
+      [data-testid="stChatMessage"] td {{
+        border: 1px solid {border_strong} !important;
+        padding: 0.45rem 0.65rem !important;
+      }}
+      [data-testid="stChatMessage"] th {{
+        background-color: {btn_bg} !important;
+      }}
+      [data-testid="stChatMessage"] :not(pre) > code {{
+        background-color: {inline_code_bg} !important;
+        color: {inline_code_text} !important;
+        border-radius: 5px;
+        padding: 0.12rem 0.36rem;
+        font-size: 0.88em;
+      }}
+      [data-testid="stChatMessage"] pre,
+      [data-testid="stChatMessage"] [data-testid="stCodeBlock"] {{
+        background-color: {code_bg} !important;
+        border: 1px solid {border_strong} !important;
+        border-radius: 10px !important;
+      }}
+      [data-testid="stChatMessage"] pre code {{
+        color: {code_text} !important;
+        background: transparent !important;
+      }}
+
+      /* Expanders */
+      [data-testid="stExpander"] {{
+        border: 1px solid {border} !important;
+        border-radius: 10px !important;
+        background-color: {btn_bg} !important;
+        margin-top: 0.6rem;
+      }}
+      [data-testid="stExpander"] summary,
+      [data-testid="stExpander"] summary span,
+      [data-testid="stExpander"] summary svg {{
+        color: {text} !important;
+      }}
+
+      /* Chat input bar */
+      [data-testid="stChatInput"] {{
+        background-color: {input_bg} !important;
+        border: 1px solid {border_strong} !important;
+        border-radius: 14px !important;
+      }}
+      [data-testid="stChatInput"]:focus-within {{
+        border-color: {accent} !important;
+      }}
+      [data-testid="stChatInput"] textarea {{
+        color: {text} !important;
+        background-color: transparent !important;
+        caret-color: {accent} !important;
+      }}
+      [data-testid="stChatInput"] textarea::placeholder {{
+        color: {placeholder} !important;
+        opacity: 1 !important;
+      }}
+      [data-testid="stChatInput"] button {{
+        background-color: {accent} !important;
+        color: #ffffff !important;
+        border-radius: 10px !important;
+      }}
+      [data-testid="stChatInput"] button:hover {{
+        background-color: {accent_hover} !important;
+      }}
+
+      /* Buttons (secondary & primary) */
+      .stButton > button {{
+        background-color: {btn_bg} !important;
+        color: {text} !important;
+        border: 1px solid {border_strong} !important;
+        border-radius: 10px !important;
+        font-weight: 500 !important;
+        transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease !important;
+      }}
+      .stButton > button p,
+      .stButton > button span {{
+        color: {text} !important;
+      }}
+      .stButton > button:hover {{
+        background-color: {btn_hover_bg} !important;
+        border-color: {accent} !important;
+        color: {btn_hover_text} !important;
+      }}
+      .stButton > button:hover p,
+      .stButton > button:hover span {{
+        color: {btn_hover_text} !important;
+      }}
+      .stButton > button:active {{
+        transform: scale(0.985);
+      }}
+      .stButton > button:disabled {{
+        opacity: 0.45 !important;
+      }}
+      .stButton > button[kind="primary"] {{
+        background-color: {accent} !important;
+        border-color: {accent} !important;
+        color: #ffffff !important;
+      }}
+      .stButton > button[kind="primary"] p,
+      .stButton > button[kind="primary"] span {{
+        color: #ffffff !important;
+      }}
+      .stButton > button[kind="primary"]:hover {{
+        background-color: {accent_hover} !important;
+      }}
+
       [data-testid="stSidebar"] .stButton button {{
         width: 100%;
         text-align: left;
-        border-radius: 10px;
-        border: 1px solid {border};
-        transition: border-color 150ms ease, background-color 150ms ease;
       }}
-      [data-testid="stSidebar"] .stButton button:hover {{
-        border-color: #6366f1;
+
+      /* Dividers, captions, scrollbars */
+      hr {{
+        border-color: {border} !important;
       }}
       .ssb-footer {{
         text-align: center;
         color: {muted};
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         margin-top: 2rem;
         padding-top: 0.9rem;
         border-top: 1px solid {border};
       }}
+      * {{
+        scrollbar-width: thin;
+        scrollbar-color: {scroll_thumb} {scroll_track};
+      }}
+
       @media (max-width: 640px) {{
         .block-container {{
           padding-top: 1rem;
@@ -156,18 +432,20 @@ def get_theme_css(theme: str) -> str:
           padding-right: 0.85rem;
         }}
         .ssb-hero {{
-          padding: 1.25rem 1.25rem;
+          padding: 1.25rem;
         }}
         .ssb-hero h1 {{
-          font-size: 1.55rem;
+          font-size: 1.5rem;
         }}
       }}
     </style>
     """
 
 
-def queue_sample(question: str) -> None:
+def queue_sample(question: str, mode: str | None = None) -> None:
     st.session_state.pending_question = question
+    if mode:
+        st.session_state.pending_mode = mode
 
 
 def request_clear_chat() -> None:
@@ -181,6 +459,7 @@ def cancel_clear_chat() -> None:
 def clear_chat() -> None:
     st.session_state.messages = []
     st.session_state.pending_question = None
+    st.session_state.pending_mode = None
     st.session_state.confirm_clear = False
     st.session_state.is_generating = False
 
@@ -225,11 +504,15 @@ def main() -> None:
             index=subject_choices.index(st.session_state.subject),
         )
         st.session_state.subject = selected_subject
-        active_subject = None if selected_subject == "All subjects" else selected_subject
+        active_subject = (
+            None if selected_subject == "All subjects" else selected_subject
+        )
 
         st.divider()
         st.subheader("Sample questions")
-        samples = SUBJECT_STARTERS[active_subject] if active_subject else DEFAULT_SAMPLES
+        samples = (
+            SUBJECT_STARTERS[active_subject] if active_subject else DEFAULT_SAMPLES
+        )
         for idx, sample in enumerate(samples):
             st.button(
                 sample,
@@ -266,10 +549,10 @@ def main() -> None:
 
         st.caption("Built with Python · LangChain · Google Gemini")
 
-    # Main content
+    # Main content header context
     mode_meta = STUDY_MODES[st.session_state.mode]
     st.markdown(
-        f'<div class="ssb-meta">{mode_meta["label"]} · {st.session_state.subject}</div>',
+        f'<div class="ssb-meta"><strong>{mode_meta["label"]}</strong> · {st.session_state.subject}</div>',
         unsafe_allow_html=True,
     )
 
@@ -308,7 +591,8 @@ def main() -> None:
                 )
 
     # Render chat history
-    for msg in st.session_state.messages:
+    total_messages = len(st.session_state.messages)
+    for idx, msg in enumerate(st.session_state.messages):
         avatar = "🧑‍🎓" if msg["role"] == "user" else "🎓"
         with st.chat_message(msg["role"], avatar=avatar):
             if msg.get("error"):
@@ -318,13 +602,33 @@ def main() -> None:
                 if msg["role"] == "assistant":
                     with st.expander("Copy-friendly answer", expanded=False):
                         st.code(msg["content"], language="markdown")
+                    if idx == total_messages - 1:
+                        cols = st.columns(len(FOLLOW_UP_ACTIONS))
+                        for col, (label, f_mode, f_prompt) in zip(
+                            cols, FOLLOW_UP_ACTIONS
+                        ):
+                            with col:
+                                st.button(
+                                    label,
+                                    key=f"followup_{idx}_{f_mode}",
+                                    on_click=queue_sample,
+                                    args=(f_prompt, f_mode),
+                                    use_container_width=True,
+                                )
 
     typed = st.chat_input(
         mode_meta["placeholder"],
         max_chars=MAX_QUESTION_LENGTH,
     )
-    question = st.session_state.pending_question or typed
+    queued_question = st.session_state.pending_question
+    queued_mode = st.session_state.pending_mode
+    question = queued_question or typed
     st.session_state.pending_question = None
+    st.session_state.pending_mode = None
+
+    if queued_mode and queued_mode in STUDY_MODES:
+        st.session_state.mode = queued_mode
+        mode_meta = STUDY_MODES[queued_mode]
 
     if question is not None and not st.session_state.is_generating:
         if not question.strip():
@@ -345,52 +649,55 @@ def main() -> None:
                 st.markdown(question)
 
             with st.chat_message("assistant", avatar="🎓"):
-                with st.spinner(
-                    f"Preparing your {mode_meta['label'].lower()} response..."
-                ):
-                    try:
-                        answer = ask_question(
+                try:
+                    streamed_answer = st.write_stream(
+                        stream_question(
                             question,
                             history=history,
                             mode=st.session_state.mode,
                             subject=active_subject,
                         )
-                        st.markdown(answer)
-                        with st.expander("Copy-friendly answer", expanded=False):
-                            st.code(answer, language="markdown")
-                        st.session_state.messages.append(
-                            {
-                                "role": "assistant",
-                                "content": answer,
-                                "mode": st.session_state.mode,
-                                "subject": active_subject,
-                            }
+                    )
+                    final_text = str(streamed_answer or "").strip()
+                    if not final_text:
+                        raise StudyBuddyError(
+                            "The model returned an empty answer. Please rephrase your question and try again.",
+                            kind="unknown",
                         )
-                    except StudyBuddyError as err:
-                        st.error(err.message)
-                        st.session_state.messages.append(
-                            {
-                                "role": "assistant",
-                                "content": err.message,
-                                "mode": st.session_state.mode,
-                                "subject": active_subject,
-                                "error": True,
-                            }
-                        )
-                    except Exception:
-                        msg = "Unexpected error. Please try again."
-                        st.error(msg)
-                        st.session_state.messages.append(
-                            {
-                                "role": "assistant",
-                                "content": msg,
-                                "mode": st.session_state.mode,
-                                "subject": active_subject,
-                                "error": True,
-                            }
-                        )
-                    finally:
-                        st.session_state.is_generating = False
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": final_text,
+                            "mode": st.session_state.mode,
+                            "subject": active_subject,
+                        }
+                    )
+                    st.rerun()
+                except StudyBuddyError as err:
+                    st.error(err.message)
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": err.message,
+                            "mode": st.session_state.mode,
+                            "subject": active_subject,
+                            "error": True,
+                        }
+                    )
+                except Exception:
+                    msg = "Unexpected error. Please try again."
+                    st.error(msg)
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": msg,
+                            "mode": st.session_state.mode,
+                            "subject": active_subject,
+                            "error": True,
+                        }
+                    )
+                finally:
+                    st.session_state.is_generating = False
 
     st.markdown(
         '<div class="ssb-footer">Smart Study Buddy · Python, LangChain &amp; Google Gemini</div>',
