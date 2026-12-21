@@ -9,7 +9,7 @@ import {
   clearSession,
   streamQuestion,
   StudyBuddyError,
-} from "./server/assistant.ts";
+} from "./server/assistant.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

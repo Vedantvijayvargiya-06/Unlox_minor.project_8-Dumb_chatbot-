@@ -210,7 +210,7 @@ Open `http://localhost:3000`.
 
 ## Deploying to Vercel (Step-by-Step)
 
-This repository includes a dedicated **React + Vite + Vercel Serverless Functions** setup (`vercel.json`, `api/health.ts`, `api/chat.ts`, `api/chat/stream.ts`, `api/chat/clear.ts`, and `api/_lib.ts`) so it deploys cleanly to Vercel while keeping the Render Python/Streamlit files intact.
+This repository includes a dedicated **React + Vite + Vercel Serverless Functions** setup (`vercel.json`, `api/health.js`, `api/chat.js`, `api/chat/stream.js`, `api/chat/clear.js`, `api/_lib.js`, and `server/assistant.js`) so it deploys cleanly to Vercel while keeping the Render Python/Streamlit files intact.
 
 1. Push the latest code (including `vercel.json`, `api/`, `server/`, `src/`, `package.json`, `tsconfig.json`, and `vite.config.ts`) to GitHub (`Vedantvijayvargiya-06/AI_ChatBot`).
 2. Sign in to [Vercel](https://vercel.com/new) and click **Add New → Project**.
@@ -286,7 +286,7 @@ npm run build
 - [x] Custom CSS/HTML switched to `st.html(...)` with zero blank lines (no leaked CSS text)
 - [x] Safe Gemini chunk parsing (`_chunk_to_text`), secret redaction, model fallback, and Retry flow added
 - [x] Node.js/React web app builds (`npm run build`), passes `tsc --noEmit`, and streams over SSE
-- [x] Vercel deployment config ready (`vercel.json`, `api/health.ts`, `api/chat.ts`, `api/chat/stream.ts`, `api/chat/clear.ts`, `api/_lib.ts`)
+- [x] Vercel deployment config ready (`vercel.json`, `api/health.js`, `api/chat.js`, `api/chat/stream.js`, `api/chat/clear.js`, `api/_lib.js`, `server/assistant.js`)
 - [x] Python syntax (`py_compile`) passes for `app.py`, `chatbot/`, and `tests/`
 - [ ] Push latest changes to GitHub and deploy on Vercel with `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) configured
 - [ ] Verify `https://<your-project>.vercel.app/api/health` returns `{"ok":true,"runtime":"vercel"}` and test a live question
