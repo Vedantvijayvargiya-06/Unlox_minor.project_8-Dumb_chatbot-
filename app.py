@@ -142,13 +142,23 @@ def get_theme_css(theme: str) -> str:
         color_scheme = "dark"
 
     return f"""
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <style>
       :root {{
         color-scheme: {color_scheme};
       }}
 
       html, body, .stApp, [data-testid="stAppViewContainer"] {{
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif !important;
         background-color: {canvas} !important;
+        background-image:
+          radial-gradient(ellipse 70% 42% at 15% -6%, {"rgba(79,70,229,0.08)" if theme == "light" else "rgba(99,102,241,0.14)"}, transparent 65%),
+          radial-gradient(ellipse 58% 36% at 88% -2%, {"rgba(14,165,233,0.07)" if theme == "light" else "rgba(56,189,248,0.09)"}, transparent 62%) !important;
         color: {text} !important;
       }}
 
@@ -175,6 +185,10 @@ def get_theme_css(theme: str) -> str:
         border-right: 1px solid {border};
         color: {text} !important;
       }}
+      [data-testid="stSidebar"] h1 {{
+        font-family: "Fraunces", Georgia, serif !important;
+        letter-spacing: -0.02em;
+      }}
       [data-testid="stSidebar"] h1,
       [data-testid="stSidebar"] h2,
       [data-testid="stSidebar"] h3,
@@ -195,7 +209,7 @@ def get_theme_css(theme: str) -> str:
         background-color: {btn_bg} !important;
         color: {text} !important;
         border: 1px solid {border_strong} !important;
-        border-radius: 10px !important;
+        border-radius: 11px !important;
       }}
       [data-baseweb="select"] span,
       [data-baseweb="select"] svg {{
@@ -224,37 +238,52 @@ def get_theme_css(theme: str) -> str:
 
       /* Main layout container */
       .block-container {{
-        max-width: 880px;
-        padding-top: 1.75rem;
+        max-width: 900px;
+        padding-top: 2rem;
         padding-bottom: 5.5rem;
       }}
 
-      /* Hero & metadata */
+      /* Editorial hero & metadata */
       .ssb-hero {{
         background: {hero_bg};
         border: 1px solid {border};
-        border-radius: 18px;
-        padding: 1.85rem 2rem;
-        margin-bottom: 1.25rem;
+        border-radius: 24px;
+        padding: 2.35rem 2.5rem;
+        margin-bottom: 1.5rem;
+        box-shadow: {"0 20px 48px -28px rgba(15,23,42,0.18)" if theme == "light" else "0 24px 60px -28px rgba(2,6,23,0.72)"};
+      }}
+      .ssb-hero-kicker {{
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: {accent};
+        margin-bottom: 0.7rem;
       }}
       .ssb-hero h1 {{
+        font-family: "Fraunces", Georgia, serif;
         margin: 0;
-        font-size: 1.95rem;
-        font-weight: 700;
+        font-size: 2.3rem;
+        font-weight: 600;
         letter-spacing: -0.02em;
         color: {text};
-        line-height: 1.25;
+        line-height: 1.16;
+        text-wrap: balance;
       }}
       .ssb-hero p {{
-        margin: 0.6rem 0 0;
-        font-size: 0.98rem;
-        line-height: 1.65;
+        margin: 0.85rem 0 0;
+        font-size: 1rem;
+        line-height: 1.68;
+        max-width: 56ch;
+        color: {muted};
+      }}
+      .ssb-hero-meta {{
+        margin-top: 1.25rem;
+        font-size: 0.78rem;
         color: {muted};
       }}
       .ssb-meta {{
         font-size: 0.8rem;
         color: {muted};
-        margin-bottom: 0.85rem;
+        margin-bottom: 0.9rem;
         font-weight: 500;
       }}
       .ssb-meta strong {{
@@ -265,10 +294,11 @@ def get_theme_css(theme: str) -> str:
       [data-testid="stChatMessage"] {{
         background-color: {surface} !important;
         border: 1px solid {border} !important;
-        border-radius: 16px;
-        padding: 1rem 1.15rem;
-        margin-bottom: 0.85rem;
+        border-radius: 18px;
+        padding: 1.1rem 1.25rem;
+        margin-bottom: 0.95rem;
         color: {text} !important;
+        box-shadow: {"0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -18px rgba(15,23,42,0.1)" if theme == "light" else "0 1px 2px rgba(0,0,0,0.28), 0 12px 30px -20px rgba(0,0,0,0.5)"};
       }}
       [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
         background-color: {user_surface} !important;
@@ -567,8 +597,10 @@ def main() -> None:
         st.markdown(
             f"""
             <div class="ssb-hero">
-              <h1>What would you like to study today?</h1>
+              <div class="ssb-hero-kicker">Personal Study Companion</div>
+              <h1>What would you like to master today?</h1>
               <p>{WELCOME_SUBTITLE}</p>
+              <div class="ssb-hero-meta">7 study modes &middot; 10 academic subjects &middot; Live streaming</div>
             </div>
             """,
             unsafe_allow_html=True,
