@@ -254,7 +254,7 @@ npm run build
 - **Missing API key error:** Confirm `GOOGLE_API_KEY` is set in `.env` (locally) or in **Render → Environment** with no quotes or trailing spaces, then restart/redeploy.
 - **Model not found (404):** Set `GEMINI_MODEL` to a model enabled for your key in Google AI Studio.
 - **Rate limit (429):** Wait a minute for free-tier quota reset or switch to a billing-enabled API key.
-- **WebSocket issues on Render:** Ensure the start command includes `--server.address 0.0.0.0 --server.headless true` and `.streamlit/config.toml` has `enableCORS = false` and `enableWebsocketCompression = true`.
+- **WebSocket or 400 Bad Request issues on Render:** Ensure the start command includes `--server.address 0.0.0.0 --server.headless true` and `.streamlit/config.toml` has `enableCORS = true` and `enableXsrfProtection = true`.
 - **Inspecting unexpected errors:** Temporarily set `STUDY_BUDDY_DEBUG=1` to view redacted error details in Render logs, then set it back to `0`.
 
 ---

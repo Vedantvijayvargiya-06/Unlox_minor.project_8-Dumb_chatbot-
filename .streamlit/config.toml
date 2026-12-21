@@ -1,9 +1,8 @@
 [server]
 headless = true
 address = "0.0.0.0"
-enableCORS = false
+enableCORS = true
 enableXsrfProtection = true
-enableWebsocketCompression = true
 maxUploadSize = 5
 
 [browser]

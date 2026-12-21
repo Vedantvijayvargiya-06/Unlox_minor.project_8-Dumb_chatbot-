@@ -28,9 +28,10 @@ if not logger.handlers:
 # Models are tried in order. If the first one is unavailable for your key (HTTP 404)
 # or temporarily overloaded (5xx), the next model is tried. Override via GEMINI_MODEL.
 DEFAULT_MODELS: tuple[str, ...] = (
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-helium",
 )
 
 MAX_HISTORY_MESSAGES = 10
